@@ -1,0 +1,1376 @@
+#!/usr/bin/env python3
+"""
+🎬 VIRAL CLIPS BOT v4.3
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+• Источник: YouTube URL или готовый файл (--file)
+• Прогресс-бары на всех этапах
+• Word-by-word karaoke субтитры (жёлтое активное слово)
+• Llama-70B — умный выбор 5–20 вирусных клипов
+• Привязка таймингов к реальным границам слов
+• ЗОНАЛЬНЫЙ анализ зонами 90 сек → 100% покрытие видео
+• Viral Score 1–10 — топ-клипы идут первыми
+• Улучшенный промпт: иерархия типов А/Б/В
+• Автоопределение языка (RU / EN)
+• Перенос субтитров по ширине (макс 2 строки, ~18 символов)
+• Крупные субтитры, поднятые выше центра
+• Умный обрез по концу фразы/предложения
+• Цикличный режим: после рендера — выбор следующего видео или выход
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+
+import os, sys, json, subprocess, argparse, re, time, shutil, threading, warnings
+warnings.filterwarnings("ignore")
+os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
+os.environ.setdefault("HF_TOKEN", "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")
+os.environ.setdefault("HUGGING_FACE_HUB_TOKEN", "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")
+from pathlib import Path
+from groq import Groq
+
+# ══════════════════════════════════════════════════════
+#  НАСТРОЙКИ
+# ══════════════════════════════════════════════════════
+
+CLIP_COUNT   = 20    # Максимум клипов (минимум 5 — жёсткое требование)
+MIN_CLIP_SEC = 15
+MAX_CLIP_SEC = 55
+OUTPUT_DIR   = "output"
+TEMP_DIR     = "temp"
+
+TRANSCRIPT_MAX_CHARS = 60000   # Groq llama-3.3-70b: 128k контекст
+ZONE_SIZE_SEC        = 90      # Каждая зона анализа = 90 сек (гарантирует покрытие)
+ZONE_OVERLAP_SEC     = 10      # Перекрытие между зонами — не пропускаем стыки
+CLIPS_PER_ZONE       = 3       # Клипов запрашиваем из каждой зоны
+
+# ── Субтитры ──────────────────────────────────────────
+FONT_SIZE_NORMAL  = 68    # Обычные слова (было 48)
+FONT_SIZE_ACTIVE  = 82    # Активное слово (было 62)
+SUB_MAX_LINE_CHARS = 18   # Макс символов в строке субтитров — перенос текста
+SUB_MAX_LINES      = 2    # Макс строк на экране одновременно
+SUB_MARGIN_V       = 500  # Вертикальный отступ снизу (выше = больше число при align=2)
+
+COLOR_ACTIVE  = "&H0000DFFF"   # 🟡 Жёлтый
+COLOR_SHOWN   = "&H00FFFFFF"   # ⚪ Белый
+COLOR_OUTLINE = "&H00000000"   # ⚫ Обводка
+COLOR_SHADOW  = "&HA0000000"   # 🌑 Тень
+
+BOLD         = 1
+OUTLINE_SIZE = 4    # Немного толще обводка под крупный шрифт
+SHADOW_SIZE  = 1
+FONT_RU = "Arial"
+FONT_EN = "Arial"
+
+STOP_RU = {
+    "и","в","на","не","что","это","как","с","а","но","по","из","к","у","за",
+    "то","же","он","она","они","мы","вы","я","от","до","об","при","для","или",
+    "так","уже","бы","ли","вот","всё","всего","если","когда","тот","та","те",
+    "был","была","были","быть","есть","нет","да","там","здесь","где","тоже",
+    "также","ещё","даже","чтобы","потому","со","во","чем","чём","этот","эта",
+}
+STOP_EN = {
+    "the","a","an","and","or","but","in","on","at","to","for","of","with","it",
+    "is","are","was","were","be","been","have","has","had","do","does","did",
+    "will","would","could","should","may","might","that","this","these","those",
+    "i","you","he","she","we","they","my","your","his","her","our","its","not",
+    "no","so","if","as","by","from","about","up","out","then","than","too",
+    "also","just","all","can","get","got","how","what","when","which","who",
+}
+
+# ══════════════════════════════════════════════════════
+#  УТИЛИТЫ
+# ══════════════════════════════════════════════════════
+
+BAR_WIDTH = 40
+
+def log(msg, emoji="▶"):
+    print(f"\n{emoji}  {msg}", flush=True)
+
+def ts(t: float) -> str:
+    t  = max(0.0, t)
+    h  = int(t // 3600)
+    m  = int((t % 3600) // 60)
+    s  = int(t % 60)
+    cs = int((t % 1) * 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+def progress_bar(current: float, total: float, label: str = "", width: int = BAR_WIDTH):
+    """Рисует прогресс-бар в одну строку."""
+    pct   = min(current / total, 1.0) if total > 0 else 0
+    done  = int(pct * width)
+    bar   = "█" * done + "░" * (width - done)
+    pct_s = f"{pct*100:5.1f}%"
+    print(f"\r   [{bar}] {pct_s}  {label}", end="", flush=True)
+
+def print_done(label: str = ""):
+    bar = "█" * BAR_WIDTH
+    print(f"\r   [{bar}] 100.0%  {label}  ✅", flush=True)
+
+
+class SpinnerThread:
+    """Крутящийся спиннер для операций без измеримого прогресса."""
+    FRAMES = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
+
+    def __init__(self, label: str):
+        self.label   = label
+        self._stop   = threading.Event()
+        self._thread = threading.Thread(target=self._spin, daemon=True)
+
+    def _spin(self):
+        i = 0
+        while not self._stop.is_set():
+            print(f"\r   {self.FRAMES[i % len(self.FRAMES)]}  {self.label}", end="", flush=True)
+            i += 1
+            time.sleep(0.1)
+
+    def start(self):
+        print()
+        self._thread.start()
+        return self
+
+    def stop(self, ok=True):
+        self._stop.set()
+        self._thread.join()
+        mark = "✅" if ok else "❌"
+        print(f"\r   {mark}  {self.label}                        ", flush=True)
+
+
+# ══════════════════════════════════════════════════════
+#  1. ПРОВЕРКА ЗАВИСИМОСТЕЙ
+# ══════════════════════════════════════════════════════
+
+def check_dependencies(need_ytdlp: bool = True):
+    log("Проверяю зависимости...", "🔍")
+    finder = "where" if sys.platform == "win32" else "which"
+    all_ok = True
+
+    # ffmpeg и ffprobe — системные утилиты, проверяем через where/which
+    for tool in ["ffmpeg", "ffprobe"]:
+        r = subprocess.run([finder, tool], capture_output=True)
+        ok = r.returncode == 0
+        print(f"   {'✅' if ok else '❌'} {tool}")
+        if not ok:
+            all_ok = False
+
+    # whisper — Python пакет, проверяем через import
+    try:
+        import faster_whisper
+        print(f"   ✅ faster-whisper")
+    except ImportError:
+        print(f"   ❌ faster-whisper  (запусти: pip install faster-whisper)")
+        all_ok = False
+
+    # yt-dlp — Python пакет, проверяем через import
+    if need_ytdlp:
+        try:
+            import yt_dlp
+            print(f"   ✅ yt-dlp")
+        except ImportError:
+            print(f"   ❌ yt-dlp  (запусти: pip install yt-dlp)")
+            all_ok = False
+
+    # groq — Python пакет
+    try:
+        import groq
+        print(f"   ✅ groq")
+    except ImportError:
+        print(f"   ❌ groq  (запусти: pip install groq)")
+        all_ok = False
+
+    if not all_ok:
+        print(f"\n❌ Установи недостающие пакеты:")
+        print(f"   pip install -r requirements.txt")
+        print(f"   Затем запусти бот снова.")
+        sys.exit(1)
+
+
+# ══════════════════════════════════════════════════════
+#  2. ИСТОЧНИК ВИДЕО
+# ══════════════════════════════════════════════════════
+
+def use_local_file(file_path: str) -> str:
+    """Копирует/линкует локальный файл в temp/ и возвращает путь."""
+    src = Path(file_path)
+    if not src.exists():
+        print(f"\n❌ Файл не найден: {file_path}")
+        sys.exit(1)
+    if src.suffix.lower() not in (".mp4", ".mkv", ".webm", ".mov", ".avi"):
+        print(f"\n❌ Неподдерживаемый формат: {src.suffix}")
+        print("   Поддерживаются: mp4, mkv, webm, mov, avi")
+        sys.exit(1)
+
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    dst = os.path.join(TEMP_DIR, "video" + src.suffix.lower())
+
+    log(f"Использую файл: {src.name}", "📂")
+
+    # Показываем прогресс копирования
+    size = src.stat().st_size
+    if size == 0:
+        shutil.copy2(str(src), dst)
+    else:
+        chunk = 1024 * 1024  # 1 МБ
+        copied = 0
+        with open(str(src), "rb") as fin, open(dst, "wb") as fout:
+            while True:
+                data = fin.read(chunk)
+                if not data:
+                    break
+                fout.write(data)
+                copied += len(data)
+                progress_bar(copied, size, f"{copied/1024/1024:.1f} / {size/1024/1024:.1f} МБ")
+        print_done("Файл скопирован")
+
+    log(f"Готово: {dst}", "✅")
+    return dst
+
+
+def _get_ytdlp_cmd() -> list:
+    """Возвращает правильную команду для запуска yt-dlp на любой системе."""
+    import shutil
+    # Сначала пробуем прямой вызов
+    if shutil.which("yt-dlp"):
+        return ["yt-dlp"]
+    # Fallback — через Python модуль (работает всегда если pip install сделан)
+    return [sys.executable, "-m", "yt_dlp"]
+
+
+def _run_ytdlp(cmd: list) -> tuple:
+    """Запускает yt-dlp, рисует прогресс-бар. Возвращает (success, error_text)."""
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace"
+    )
+    last_pct = -1
+    errors = []
+    for line in process.stdout:
+        line = line.strip()
+        m = re.search(r'\[download\]\s+([\d.]+)%\s+of\s+([\d.]+\s*\S+)', line)
+        if m:
+            pct  = float(m.group(1))
+            size = m.group(2).strip()
+            if int(pct) != last_pct:
+                progress_bar(pct, 100, size)
+                last_pct = int(pct)
+        elif "[download] Destination:" in line:
+            fname = line.split("Destination:")[-1].strip()
+            print(f"\n   📥 {Path(fname).name}")
+        elif "ERROR" in line or "error" in line.lower():
+            errors.append(line)
+    process.wait()
+    return process.returncode == 0, "\n".join(errors[-3:])  # последние 3 строки ошибки
+
+
+def download_video(url: str) -> str:
+    """
+    Скачивает видео с YouTube.
+    Стратегия:
+      1) Без cookies
+      2) Cookies из Chrome → Edge → Firefox → Opera → Brave
+      3) Если всё упало — предлагает ввести другой URL или выбрать файл
+    """
+    while True:
+        log(f"Скачиваю с YouTube: {url}", "⬇️")
+        os.makedirs(TEMP_DIR, exist_ok=True)
+
+        for old in Path(TEMP_DIR).glob("video.*"):
+            try: old.unlink()
+            except: pass
+
+        out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
+
+        # Базовые аргументы без --format (каждая стратегия задаёт свой)
+        base_args = _get_ytdlp_cmd() + [
+            "--output", out_tmpl,
+            "--no-playlist",
+            "--progress",
+            "--newline",
+            "--retries", "3",
+            "--merge-output-format", "mp4",
+        ]
+
+        # Форматы: android_vr отдаёт только mp4/m4a, веб-клиент — широкий выбор
+        FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
+        FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]  # android_vr не имеет раздельных потоков
+
+        cookies_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+        has_cookies  = os.path.exists(cookies_file)
+
+        # (описание, доп. флаги, формат)
+        strategies = [
+            ("android_vr (без кук)",
+             ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+            ("tv_embedded (без кук)",
+             ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
+            ("android+tv (без кук)",
+             ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
+        ]
+        if has_cookies:
+            strategies += [
+                ("cookies.txt + android_vr",
+                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+                ("cookies.txt + tv_embedded",
+                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
+                ("cookies.txt + web",
+                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"], FMT_UNIVERSAL),
+                ("cookies.txt (стандарт)",
+                 ["--cookies", cookies_file], FMT_UNIVERSAL),
+            ]
+        else:
+            print("\n   (cookies.txt не найден — используем только публичные клиенты)")
+
+        last_err = ""
+        for i, (label, extra, fmt) in enumerate(strategies, 1):
+            print(f"\n   Попытка {i}: {label}...")
+            ok, err = _run_ytdlp(base_args + fmt + extra + [url])
+            if ok:
+                print_done(f"Видео скачано ({label})")
+                return _find_video_file()
+            if err:
+                last_err = err
+                print(f"\n   ⚠️  {err}")
+
+        browsers = ["edge", "chrome", "firefox", "opera", "brave"]
+        print(f"\n   Попытка {len(strategies)+1}: куки из браузеров...")
+        for browser in browsers:
+            print(f"   🍪 {browser}...", end=" ", flush=True)
+            cmd = base_args + FMT_ANDROID + [
+                "--cookies-from-browser", browser,
+                "--extractor-args", "youtube:player_client=android_vr",
+                url
+            ]
+            ok, err = _run_ytdlp(cmd)
+            if ok:
+                print()
+                print_done(f"Видео скачано (куки из {browser})")
+                return _find_video_file()
+            print("❌")
+            if err:
+                last_err = err
+
+        # ── Все попытки упали ──
+        print()
+        print("━"*56)
+        print("❌  Не удалось скачать видео.")
+        if last_err:
+            print(f"   Причина: {last_err}")
+        print()
+        print("   Самое надёжное решение — создать cookies.txt:")
+        print("   1. Установи расширение для Chrome/Edge:")
+        print("      'Get cookies.txt LOCALLY'")
+        print("      https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc")
+        print("   2. Открой youtube.com, войди в аккаунт")
+        print("   3. Нажми на расширение → Export → сохрани как cookies.txt")
+        print("   4. Положи cookies.txt в папку с ботом рядом с bot.py")
+        print("   5. Запусти бот снова")
+        print()
+        print("   Или выбери другой вариант:")
+        print("   [1] Ввести другую ссылку YouTube")
+        print("   [2] Указать файл на компьютере (mp4/mkv)")
+        print("   [3] Выйти")
+        print()
+
+        choice = input("   Выбор (1/2/3): ").strip()
+
+        if choice == "1":
+            url = input("   Новая ссылка: ").strip()
+            if not url:
+                print("   Ссылка не введена, выход.")
+                sys.exit(1)
+            # Продолжаем цикл с новым URL
+            continue
+
+        elif choice == "2":
+            file_path = input("   Путь к файлу: ").strip().strip('"')
+            if not file_path:
+                print("   Путь не введён, выход.")
+                sys.exit(1)
+            return use_local_file(file_path)
+
+        else:
+            sys.exit(0)
+
+
+def _find_video_file() -> str:
+    """Находит скачанный видеофайл в temp/"""
+    for f in Path(TEMP_DIR).glob("video.*"):
+        if f.suffix.lower() in (".mp4", ".mkv", ".webm", ".m4v", ".mov", ".avi", ".ts"):
+            log(f"Файл: {f}", "✅")
+            return str(f)
+    # Если не нашли по расширению — берём любой файл с именем video
+    for f in Path(TEMP_DIR).glob("video.*"):
+        if f.stat().st_size > 1000:  # больше 1КБ — точно видео
+            log(f"Файл: {f}", "✅")
+            return str(f)
+    raise FileNotFoundError("Видеофайл не найден в temp/")
+
+
+def get_duration(path: str) -> float:
+    r = subprocess.run(
+        ["ffprobe","-v","quiet","-print_format","json","-show_format", path],
+        capture_output=True, text=True
+    )
+    return float(json.loads(r.stdout)["format"]["duration"])
+
+
+# ══════════════════════════════════════════════════════
+#  3. ТРАНСКРИПЦИЯ
+# ══════════════════════════════════════════════════════
+
+def transcribe(video_path: str) -> tuple:
+    """faster-whisper — в 4-8x быстрее обычного Whisper, с прогресс-баром."""
+    log("Шаг 1/3 — Извлекаю аудио из видео...", "🔊")
+
+    audio    = os.path.join(TEMP_DIR, "audio.wav")  # WAV быстрее для Whisper
+    duration = get_duration(video_path)
+
+    cmd_audio = [
+        "ffmpeg", "-y", "-i", video_path,
+        "-ar", "16000", "-ac", "1", "-map", "a",
+        "-progress", "pipe:1",
+        audio
+    ]
+    process = subprocess.Popen(
+        cmd_audio, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace"
+    )
+    for line in process.stdout:
+        line = line.strip()
+        if line.startswith("out_time_ms="):
+            try:
+                ms = int(line.split("=")[1])
+                progress_bar(ms / 1_000_000, duration, f"{ms/1_000_000:.0f} / {duration:.0f} сек")
+            except ValueError:
+                pass
+    process.wait()
+    print_done("Аудио извлечено")
+
+    # ── faster-whisper (в 4-8x быстрее обычного) ──
+    log("Шаг 2/3 — faster-whisper распознаёт речь...", "🎙️")
+    print("   Модель: base | word_timestamps: вкл | ускорение: INT8\n")
+
+    try:
+        import logging
+        logging.getLogger("faster_whisper").setLevel(logging.ERROR)
+        os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+        import warnings; warnings.filterwarnings("ignore")
+        from faster_whisper import WhisperModel
+    except ImportError:
+        print("❌ faster-whisper не установлен!")
+        print("   Запусти: pip install faster-whisper")
+        sys.exit(1)
+
+    t0    = time.time()
+    model = WhisperModel("base", device="cpu", compute_type="int8")
+
+    # Транскрибируем с прогресс-баром по времени аудио
+    print(f"   Прогресс транскрипции:\n")
+    segments_raw, info = model.transcribe(
+        audio,
+        word_timestamps=True,
+        vad_filter=True,          # пропускает тишину — ещё быстрее
+        vad_parameters={"min_silence_duration_ms": 500},
+    )
+
+    lang = info.language or "en"
+
+    # Собираем сегменты с прогресс-баром
+    segments = []
+    for seg in segments_raw:
+        segments.append({
+            "start": seg.start,
+            "end":   seg.end,
+            "text":  seg.text,
+            "words": [
+                {"word": w.word, "start": w.start, "end": w.end}
+                for w in (seg.words or [])
+            ]
+        })
+        progress_bar(seg.end, duration, f"{seg.end:.0f} / {duration:.0f} сек")
+
+    elapsed = time.time() - t0
+    print_done(f"Транскрипция готова")
+    print(f"   ⏱  Заняло: {elapsed:.0f} сек  (было ~{elapsed*5:.0f} сек на обычном Whisper)")
+
+    log(f"Язык: {lang.upper()} | Сегментов: {len(segments)}", "✅")
+    return segments, lang.lower().strip()
+
+
+# ══════════════════════════════════════════════════════
+#  4. GEMINI: вирусные моменты
+# ══════════════════════════════════════════════════════
+
+def _snap_start(t: float, segments: list) -> float:
+    """
+    Привязывает левый край клипа к ближайшему началу слова (радиус ±2 сек).
+    Смещаемся только вперёд (не раньше t), чтобы не потерять хук.
+    """
+    best_t = t
+    best_d = float("inf")
+    for seg in segments:
+        if seg["end"] < t - 2.0 or seg["start"] > t + 2.0:
+            continue
+        for w in seg.get("words", []):
+            wt = float(w.get("start", seg["start"]))
+            if wt < t - 0.5:          # не берём слово, которое началось сильно раньше
+                continue
+            d = abs(wt - t)
+            if d < best_d:
+                best_d = d
+                best_t = wt
+    return best_t
+
+
+def _snap_end(t: float, segments: list, clip_start: float,
+              min_dur: float, max_dur: float) -> float:
+    """
+    Ищет ЛУЧШУЮ точку окончания клипа — приоритет:
+      1. Конец предложения (слово с . ! ? в конце) в допустимом диапазоне
+      2. Конец Whisper-сегмента (граница паузы)
+      3. Конец слова перед паузой ≥ 0.3 сек
+      4. Конец любого слова
+    Всегда остаётся в диапазоне [clip_start+min_dur, clip_start+max_dur].
+    """
+    lo = clip_start + min_dur
+    hi = clip_start + max_dur
+
+    SENTENCE_END = re.compile(r'[.!?…]+$')
+
+    # Кандидаты: (приоритет, время, дистанция до желаемого t)
+    candidates = []
+
+    for seg in segments:
+        if seg["end"] < lo or seg["start"] > hi + 1.0:
+            continue
+
+        seg_end = float(seg["end"])
+
+        # Слова внутри сегмента
+        words = seg.get("words", [])
+        for wi, w in enumerate(words):
+            we   = float(w.get("end", 0))
+            text = w.get("word", "").strip()
+            if not (lo <= we <= hi):
+                continue
+
+            # Пауза перед следующим словом
+            pause = 0.0
+            if wi + 1 < len(words):
+                next_ws = float(words[wi + 1].get("start", we))
+                pause = next_ws - we
+            elif lo <= seg_end <= hi:
+                pause = 0.5  # конец сегмента = гарантированная пауза
+
+            # Приоритет
+            if SENTENCE_END.search(text):
+                prio = 1   # конец предложения — лучшее
+            elif lo <= seg_end <= hi and abs(we - seg_end) < 0.15:
+                prio = 2   # конец Whisper-сегмента
+            elif pause >= 0.35:
+                prio = 3   # пауза после слова
+            else:
+                prio = 4   # любой конец слова
+
+            candidates.append((prio, we, abs(we - t)))
+
+        # Конец сегмента без слов
+        if not words and lo <= seg_end <= hi:
+            candidates.append((2, seg_end, abs(seg_end - t)))
+
+    if not candidates:
+        return max(lo, min(t, hi))
+
+    # Сортируем: сначала приоритет, потом близость к желаемому t
+    candidates.sort(key=lambda x: (x[0], x[2]))
+    return candidates[0][1]
+
+
+def _build_transcript_with_timestamps(segments: list, max_chars: int = TRANSCRIPT_MAX_CHARS,
+                                       time_start: float = 0.0, time_end: float = None) -> str:
+    """
+    Строит транскрипцию с таймкодом у КАЖДОГО сегмента.
+    time_start/time_end — ограничить диапазон (для чанкового анализа).
+    При превышении max_chars — равномерная выборка по всему диапазону
+    (сохраняем каждый N-й сегмент, но всегда первый и последний).
+    """
+    lines = []
+    for seg in segments:
+        s = seg["start"]
+        if time_end is not None and s > time_end:
+            break
+        if s < time_start:
+            continue
+        m_s  = int(s // 60)
+        sec  = s % 60
+        lines.append(f"[{m_s:02d}:{int(sec):02d}.{int((sec%1)*10):01d}] {seg['text'].strip()}")
+
+    full = "\n".join(lines)
+    if len(full) <= max_chars:
+        return full
+
+    # Нужно прореживание — берём равномерно, сохраняя первый и последний
+    # Сначала пробуем 5 частей (начало, 3 середины, конец)
+    part = max_chars // 5
+    chunks = []
+    step = (len(full) - part) // 4
+    for i in range(5):
+        pos = i * step
+        chunks.append(full[pos: pos + part])
+    return "\n...[фрагмент пропущен]...\n".join(chunks)
+
+
+def _groq_call(client, model: str, max_tokens: int, temperature: float, prompt: str) -> str | None:
+    FALLBACK_MODELS = [
+        ("llama-3.3-70b-versatile", max_tokens),
+        ("llama-3.1-70b-versatile", max_tokens),
+        ("mixtral-8x7b-32768",      max_tokens),
+        ("llama-3.1-8b-instant",    min(max_tokens, 4000)),
+    ]
+    # Если указана конкретная модель — ставим её первой
+    ordered = [m for m in FALLBACK_MODELS if m[0] == model] + \
+              [m for m in FALLBACK_MODELS if m[0] != model]
+    for m_name, m_tok in ordered:
+        try:
+            r = client.chat.completions.create(
+                model=m_name, max_tokens=m_tok, temperature=temperature,
+                messages=[{"role": "user", "content": prompt}]
+            )
+            return r.choices[0].message.content.strip()
+        except Exception as e:
+            err = str(e)
+            if any(x in err for x in ["model_not_found", "decommissioned", "not supported"]):
+                continue
+            raise
+    return None
+
+
+def _parse_clips_json(raw: str) -> list:
+    clean = re.sub(r'```(?:json)?', '', raw).strip().rstrip('`').strip()
+    m = re.search(r'\[.*\]', clean, re.DOTALL)
+    if not m:
+        return []
+    text = m.group()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        text = text.rstrip(',').rstrip()
+        if not text.endswith(']'):
+            text += ']'
+        try:
+            return json.loads(text)
+        except Exception:
+            return []
+
+
+def _analyze_zone(client, segments: list, zone_start: float, zone_end: float,
+                  duration: float, lang: str, n_clips: int) -> list:
+    """
+    Анализирует ОДНУ временну́ю зону и возвращает n_clips клипов строго из неё.
+    """
+    lang_note = (
+        "Видео на русском языке. Все поля JSON пиши СТРОГО НА РУССКОМ."
+        if lang == "ru" else
+        "Video is in English. Write all JSON fields IN ENGLISH."
+    )
+
+    # Транскрипция только этой зоны
+    lines = []
+    for seg in segments:
+        s = seg["start"]
+        if s > zone_end + 1.0:
+            break
+        if s < zone_start - 1.0:
+            continue
+        m_s = int(s // 60)
+        lines.append(f"[{m_s:02d}:{int(s % 60):02d}.{int((s % 1) * 10):01d}] {seg['text'].strip()}")
+
+    if not lines:
+        return []
+
+    transcript = "\n".join(lines)
+    # Обрезаем если очень длинно
+    if len(transcript) > TRANSCRIPT_MAX_CHARS:
+        half = TRANSCRIPT_MAX_CHARS // 2
+        transcript = transcript[:half] + "\n...[фрагмент]...\n" + transcript[-half:]
+
+    zone_label = f"{int(zone_start//60):02d}:{int(zone_start%60):02d} – {int(zone_end//60):02d}:{int(zone_end%60):02d}"
+
+    prompt = f"""{lang_note}
+
+Ты — топовый видеоредактор для TikTok / YouTube Shorts / Instagram Reels.
+
+ЗАДАЧА: найди РОВНО {n_clips} лучших момента для вирусных клипов.
+Клипы ДОЛЖНЫ быть внутри зоны {zone_label}. Это жёсткое требование.
+Если в этой зоне нет {n_clips} отличных моментов — всё равно верни {n_clips} лучших из доступных.
+
+ТРАНСКРИПЦИЯ зоны {zone_label}:
+{transcript}
+
+━━━ ИЕРАРХИЯ ВИРУСНОСТИ ━━━
+🥇 ТИП А — «Крючок» (максимально виральный):
+   • Неожиданный факт / разоблачение: «На самом деле...», «Никто не знает, что...»
+   • Провокационное / спорное заявление
+   • Эмоциональный пик: смех, шок, злость, вдохновение
+   • Поворот: «Я думал X, но оказалось Y»
+🥈 ТИП Б — «Ценность»:
+   • Конкретный совет / лайфхак с числами
+   • Пошаговая инструкция, метод
+   • Сравнение с чётким выводом
+🥉 ТИП В — «Контекст»:
+   • Сильная цитата / афоризм
+   • Объяснение сложного через простое
+
+━━━ АНАТОМИЯ ИДЕАЛЬНОГО КЛИПА ━━━
+• НАЧАЛО (start): первое слово хука — зритель НЕ должен скроллить
+• КОНЕЦ (end): ПОСЛЕ последнего слова законченной мысли
+• Длина {MIN_CLIP_SEC}–{MAX_CLIP_SEC} сек. НЕ обрывай на полуслове!
+  - 15–22 сек → один факт/панч без воды
+  - 23–35 сек → история с дугой: завязка→конфликт→вывод
+  - 36–{MAX_CLIP_SEC} сек → развёрнутый аргумент или 2–3 связанных мысли
+
+━━━ ФОРМАТ — ТОЛЬКО JSON массив, без markdown ━━━
+[
+  {{
+    "start": 45.2,
+    "end": 78.5,
+    "title": "цепляющее название (3–6 слов)",
+    "hook": "первые слова клипа которые цепляют",
+    "why_viral": "тип А/Б/В + конкретная причина",
+    "viral_score": 8
+  }}
+]"""
+
+    raw = _groq_call(client, "llama-3.3-70b-versatile", 4000, 0.35, prompt)
+    if not raw:
+        return []
+    return _parse_clips_json(raw)
+
+
+def _validate_clips(clips_raw: list, segments: list, duration: float,
+                    used_ranges: list) -> list:
+    """Привязывает тайминги к границам слов, проверяет длину и перекрытия."""
+    valid = []
+    for c in clips_raw:
+        try:
+            s_raw = float(c["start"])
+            e_raw = float(c["end"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if e_raw < s_raw:
+            s_raw, e_raw = e_raw, s_raw
+
+        s = _snap_start(s_raw, segments)
+        desired_dur = max(MIN_CLIP_SEC, min(e_raw - s_raw, MAX_CLIP_SEC))
+        e = _snap_end(t=s + desired_dur, segments=segments,
+                      clip_start=s, min_dur=MIN_CLIP_SEC, max_dur=MAX_CLIP_SEC)
+        e = min(e, duration - 0.3)
+
+        if e - s < MIN_CLIP_SEC * 0.85 or e <= s:
+            continue
+        if any(s < ue and e > us for us, ue in used_ranges):
+            continue
+
+        c["start"] = round(s, 2)
+        c["end"]   = round(e, 2)
+        valid.append(c)
+        used_ranges.append((s, e))
+    return valid
+
+
+def find_viral_moments(segments: list, duration: float, lang: str) -> list:
+    log("Шаг 3/3 — Llama-70B (Groq) ищет вирусные моменты по зонам...", "🤖")
+
+    client = Groq(api_key=os.environ["GROQ_API_KEY"])
+
+    # ── Строим зоны: каждые ZONE_SIZE_SEC секунд с перекрытием ──
+    zones = []
+    t = 0.0
+    while t < duration:
+        z_end = min(t + ZONE_SIZE_SEC, duration)
+        zones.append((t, z_end))
+        if z_end >= duration:
+            break
+        t += ZONE_SIZE_SEC - ZONE_OVERLAP_SEC
+
+    # Сколько клипов просить из каждой зоны (с запасом, чтобы после фильтрации хватило)
+    # Целевое кол-во = CLIP_COUNT, просим с коэффициентом 1.5 для надёжности
+    target_total = CLIP_COUNT
+    clips_per_zone = max(CLIPS_PER_ZONE, -(-target_total // len(zones)))  # ceiling div
+    # +50% запрос чтобы после отсева перекрытий хватило
+    ask_per_zone = max(2, int(clips_per_zone * 1.5))
+
+    print(f"   Видео: {int(duration//60)} мин {int(duration%60)} сек → {len(zones)} зон по {ZONE_SIZE_SEC//60}:{ZONE_SIZE_SEC%60:02d} мин")
+    print(f"   Запрашиваю {ask_per_zone} клипа из каждой зоны → ожидаю ~{ask_per_zone*len(zones)} кандидатов → отберём лучшие {target_total}\n")
+
+    all_raw = []
+    for i, (zs, ze) in enumerate(zones, 1):
+        label = f"{int(zs//60):02d}:{int(zs%60):02d}–{int(ze//60):02d}:{int(ze%60):02d}"
+        spinner = SpinnerThread(f"Зона {i}/{len(zones)} [{label}]").start()
+        try:
+            zone_clips = _analyze_zone(client, segments, zs, ze, duration, lang, ask_per_zone)
+            spinner.stop(ok=True)
+            print(f"   ↳ Найдено {len(zone_clips)} кандидатов")
+            all_raw.extend(zone_clips)
+        except Exception as e:
+            spinner.stop(ok=False)
+            print(f"   ⚠️  Зона {i} не удалась: {e}")
+
+    # ── Валидируем все кандидаты ──
+    used_ranges: list = []
+    # Сортируем по viral_score перед валидацией — лучшие побеждают в конфликтах
+    all_raw.sort(key=lambda x: -float(x.get("viral_score", 5)))
+    valid = _validate_clips(all_raw, segments, duration, used_ranges)
+
+    # ── Retry: если всё ещё мало клипов ──
+    min_clips = 5
+    if len(valid) < min_clips:
+        log(f"Получено {len(valid)} клипов, запрашиваю ещё...", "⚠️")
+        existing = ", ".join(f"{c['start']:.0f}–{c['end']:.0f}s" for c in valid)
+        needed   = min_clips - len(valid)
+        lang_note = ("Видео на русском языке. Все поля JSON пиши СТРОГО НА РУССКОМ."
+                     if lang == "ru" else "Video is in English. Write all JSON fields IN ENGLISH.")
+        retry_tr  = _build_transcript_with_timestamps(segments)
+        retry_prompt = (
+            f"{lang_note}\n\nУже найдены клипы: [{existing}]\n"
+            f"Нужно ещё {needed} клипов. НЕ пересекайся с уже найденными.\n\n"
+            f"ТРАНСКРИПЦИЯ:\n{retry_tr}\n\n"
+            f"Длина {MIN_CLIP_SEC}–{MAX_CLIP_SEC} сек. Конец строго после последней фразы.\n"
+            f"Верни ТОЛЬКО JSON-массив:\n"
+            '[{"start":0.0,"end":0.0,"title":"","hook":"","why_viral":"","viral_score":5}]'
+        )
+        spinner2 = SpinnerThread("Groq ищет дополнительные клипы...").start()
+        try:
+            raw2 = _groq_call(client, "llama-3.3-70b-versatile", 6000, 0.6, retry_prompt)
+            spinner2.stop(ok=True)
+            if raw2:
+                extra = _parse_clips_json(raw2)
+                valid += _validate_clips(extra, segments, duration, used_ranges)
+        except Exception as e:
+            spinner2.stop(ok=False)
+            print(f"   ⚠️  Retry не удался: {e}")
+
+    # ── Финальная сортировка: топ по viral_score, ограничиваем CLIP_COUNT ──
+    valid.sort(key=lambda x: -float(x.get("viral_score", 5)))
+    valid = valid[:CLIP_COUNT]
+    # Пересортируем по времени для отчёта
+    valid_by_time = sorted(valid, key=lambda x: x["start"])
+
+    log(f"Найдено {len(valid)} вирусных клипов (топ по viral score):", "✅")
+    for i, c in enumerate(valid_by_time, 1):
+        ss  = f"{int(c['start']//60):02d}:{int(c['start']%60):02d}"
+        se  = f"{int(c['end']//60):02d}:{int(c['end']%60):02d}"
+        dur = c['end'] - c['start']
+        score = c.get('viral_score', '?')
+        print(f"   {i}. [{ss}–{se}] {dur:.0f}с  🔥{score}/10  «{c['title']}»")
+        print(f"      💡 {c.get('why_viral', '')}")
+
+    if len(valid) < min_clips:
+        print(f"\n   ⚠️  Получилось только {len(valid)} клипов.")
+        print(f"       Видео слишком короткое или контент однородный.")
+
+    # Рендерим в порядке времени
+    return valid_by_time
+
+
+# ══════════════════════════════════════════════════════
+#  5. ASS СУБТИТРЫ (word-by-word karaoke)
+# ══════════════════════════════════════════════════════
+
+def pick_key_word(words: list, lang: str) -> int:
+    stop = STOP_RU if lang == "ru" else STOP_EN
+    best_i, best_len = 0, 0
+    for i, w in enumerate(words):
+        clean = re.sub(r'[^\w]', '', w).lower()
+        if clean not in stop and len(clean) > best_len:
+            best_i, best_len = i, len(clean)
+    return best_i
+
+
+def collect_word_timings(segments: list, clip_start: float, clip_end: float) -> list:
+    result = []
+    for seg in segments:
+        if seg["end"] <= clip_start or seg["start"] >= clip_end:
+            continue
+        seg_s = max(seg["start"], clip_start)
+        seg_e = min(seg["end"],   clip_end)
+        raw_words = seg.get("words")
+        if raw_words:
+            for w in raw_words:
+                word = w.get("word", "").strip()
+                if not word:
+                    continue
+                ws = float(w.get("start", seg_s))
+                we = float(w.get("end",   ws + 0.25))
+                ws_c = max(ws, clip_start) - clip_start
+                we_c = min(we, clip_end)   - clip_start
+                if we_c > ws_c:
+                    result.append((word, ws_c, we_c))
+        else:
+            words = [x for x in seg["text"].strip().split() if x]
+            if not words:
+                continue
+            chunk = (seg_e - seg_s) / len(words)
+            base  = seg_s - clip_start
+            for i, word in enumerate(words):
+                result.append((word, base + i * chunk, base + (i+1)*chunk))
+    return result
+
+
+def _split_into_display_lines(words_with_times: list) -> list[list]:
+    """
+    Разбивает список слов на «строки отображения» так, чтобы:
+      - каждая строка не превышала SUB_MAX_LINE_CHARS символов,
+      - одновременно на экране максимум SUB_MAX_LINES строк.
+    Возвращает список групп: каждая группа = list of (word, t0, t1).
+    Группа = одна «фраза» которую видит зритель (1 или 2 строки).
+    """
+    # Шаг 1: разбить слова на физические строки по ширине
+    raw_lines: list[list] = []
+    cur_line:  list       = []
+    cur_len = 0
+
+    for item in words_with_times:
+        word = item[0]
+        w_len = len(word) + (1 if cur_len > 0 else 0)  # +1 за пробел
+        if cur_len + w_len > SUB_MAX_LINE_CHARS and cur_line:
+            raw_lines.append(cur_line)
+            cur_line = [item]
+            cur_len  = len(word)
+        else:
+            cur_line.append(item)
+            cur_len += w_len
+
+    if cur_line:
+        raw_lines.append(cur_line)
+
+    # Шаг 2: объединяем строки в группы по SUB_MAX_LINES
+    groups: list[list] = []
+    for i in range(0, len(raw_lines), SUB_MAX_LINES):
+        group_lines = raw_lines[i: i + SUB_MAX_LINES]
+        group_words = [item for line in group_lines for item in line]
+        groups.append(group_words)
+
+    return groups
+
+
+def build_ass(segments: list, clip_start: float, clip_end: float, lang: str) -> str:
+    font = FONT_RU if lang == "ru" else FONT_EN
+
+    # MarginV = расстояние от низа экрана (alignment=2 = bottom-center)
+    # Чем больше — тем выше субтитры
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1080\n"
+        "PlayResY: 1920\n"
+        "ScaledBorderAndShadow: yes\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+        "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+        "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Normal,{font},{FONT_SIZE_NORMAL},"
+        f"{COLOR_SHOWN},&H000000FF,{COLOR_OUTLINE},{COLOR_SHADOW},"
+        f"{BOLD},0,0,0,100,100,0,0,1,"
+        f"{OUTLINE_SIZE},{SHADOW_SIZE},2,60,60,{SUB_MARGIN_V},1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+
+    all_timings = collect_word_timings(segments, clip_start, clip_end)
+    if not all_timings:
+        return header
+
+    # Разбиваем на группы (фразы-страницы)
+    groups = _split_into_display_lines(all_timings)
+
+    stop = STOP_RU if lang == "ru" else STOP_EN
+    ass_lines = []
+
+    for group in groups:
+        # Время показа группы: от старта первого слова до конца последнего
+        group_t0 = group[0][1]
+        group_t1 = group[-1][2]
+
+        # Находим главное слово (самое значимое) в группе для доп. увеличения
+        best_i, best_len = 0, 0
+        for gi, (w, _, _) in enumerate(group):
+            clean = re.sub(r'[^\w]', '', w).lower()
+            if clean not in stop and len(clean) > best_len:
+                best_i, best_len = gi, len(clean)
+
+        # Строим строки группы для разметки
+        # Нам нужно знать, какие слова в какой физической строке
+        # Пересобираем разбивку только внутри группы
+        sub_lines: list[list] = []
+        cur_line: list = []
+        cur_len = 0
+        for item in group:
+            word = item[0]
+            w_len = len(word) + (1 if cur_len > 0 else 0)
+            if cur_len + w_len > SUB_MAX_LINE_CHARS and cur_line:
+                sub_lines.append(cur_line)
+                cur_line = [item]
+                cur_len  = len(word)
+            else:
+                cur_line.append(item)
+                cur_len += w_len
+        if cur_line:
+            sub_lines.append(cur_line)
+
+        # Для каждого слова в группе генерируем диалог-строку
+        for wi, (word, t0, t1) in enumerate(group):
+            # Собираем полный текст строки как ASS с подсветкой текущего слова
+            # Идём по sub_lines, внутри каждой строки — слова
+            parts = []
+            global_idx = 0  # индекс текущего слова в плоском списке group
+            for li, sub_line in enumerate(sub_lines):
+                if li > 0:
+                    parts.append("\\N")  # перенос строки в ASS
+                for sli, (sw, _, _) in enumerate(sub_line):
+                    gidx = sum(len(sl) for sl in sub_lines[:li]) + sli
+                    if gidx < wi:
+                        # уже произнесено
+                        parts.append(
+                            "{\\c" + COLOR_SHOWN +
+                            "\\fs" + str(FONT_SIZE_NORMAL) +
+                            "\\b" + str(BOLD) + "}" +
+                            sw + ("{\\r}" if sli == len(sub_line) - 1 else "")
+                        )
+                        if sli < len(sub_line) - 1:
+                            parts.append(" ")
+                    elif gidx == wi:
+                        # активное слово
+                        size = FONT_SIZE_ACTIVE + (6 if gidx == best_i else 0)
+                        parts.append(
+                            "{\\c" + COLOR_ACTIVE +
+                            "\\fs" + str(size) +
+                            "\\b1}" +
+                            sw + "{\\r}"
+                        )
+                        if sli < len(sub_line) - 1:
+                            parts.append(" ")
+                    else:
+                        # ещё не произнесено — не показываем (прозрачный)
+                        parts.append(
+                            "{\\alpha&HFF&}" + sw + "{\\r}"
+                        )
+                        if sli < len(sub_line) - 1:
+                            parts.append(" ")
+
+            text = "".join(parts)
+            ass_lines.append(
+                f"Dialogue: 0,{ts(t0)},{ts(t1)},Normal,,0,0,0,,{text}"
+            )
+
+    return header + "\n".join(ass_lines) + "\n"
+
+
+# ══════════════════════════════════════════════════════
+#  6. РЕНДЕР КЛИПА с прогресс-баром FFmpeg
+# ══════════════════════════════════════════════════════
+
+def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str) -> str:
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    os.makedirs(TEMP_DIR,   exist_ok=True)
+
+    safe  = re.sub(r'[^\w\s-]', '', clip["title"])[:38].strip().replace(' ', '_')
+    name  = f"clip_{idx:02d}_{safe}"
+    ass_p = os.path.join(TEMP_DIR,   f"{name}.ass")
+    out_p = os.path.join(OUTPUT_DIR, f"{name}.mp4")
+
+    start = clip["start"]
+    dur   = clip["end"] - clip["start"]
+
+    log(f"Рендерю клип {idx}/{CLIP_COUNT}: «{clip['title']}»  ({dur:.0f} сек)", "🎬")
+
+    with open(ass_p, "w", encoding="utf-8") as f:
+        f.write(build_ass(segments, clip["start"], clip["end"], lang))
+
+    ass_escaped = ass_p.replace("\\", "/")
+    if re.match(r'^[A-Za-z]:', ass_escaped):
+        ass_escaped = ass_escaped.replace(":", "\\:", 1)
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-ss", str(start),
+        "-t",  str(dur),
+        "-i",  video_path,
+        "-vf", (
+            "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,"
+            "scale=1080:1920:flags=lanczos,"
+            f"ass={ass_escaped}"
+        ),
+        "-c:v",    "libx264",
+        "-preset", "fast",
+        "-crf",    "22",
+        "-c:a",    "aac",
+        "-b:a",    "192k",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1",
+        "-nostats",
+        out_p
+    ]
+
+    print(f"   $ ffmpeg  [crop → scale → subtitles → encode]\n")
+
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace"
+    )
+
+    current = 0.0
+    for line in process.stdout:
+        line = line.strip()
+        if line.startswith("out_time_ms="):
+            try:
+                ms = int(line.split("=")[1])
+                current = ms / 1_000_000
+                progress_bar(current, dur, f"{current:.1f} / {dur:.1f} сек")
+            except ValueError:
+                pass
+
+    process.wait()
+    if process.returncode != 0:
+        print(f"\n❌ FFmpeg упал на клипе {idx}")
+        sys.exit(1)
+
+    print_done(f"clip_{idx:02d} готов")
+    log(f"💾 {out_p}", "✅")
+    return out_p
+
+
+# ══════════════════════════════════════════════════════
+#  7. ОТЧЁТ
+# ══════════════════════════════════════════════════════
+
+def save_report(clips: list, files: list, lang: str):
+    path = os.path.join(OUTPUT_DIR, "report.txt")
+    flag = "🇷🇺 Русский" if lang == "ru" else "🇬🇧 English"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("═"*58 + "\n  🎬 VIRAL CLIPS BOT v3 — ОТЧЁТ\n")
+        f.write(f"  Язык: {flag}\n" + "═"*58 + "\n\n")
+        for i, (clip, fp) in enumerate(zip(clips, files), 1):
+            ss  = f"{int(clip['start']//60):02d}:{int(clip['start']%60):02d}"
+            se  = f"{int(clip['end']//60):02d}:{int(clip['end']%60):02d}"
+            dur = clip['end'] - clip['start']
+            f.write(f"Клип {i}: {clip['title']}\n")
+            f.write(f"  Тайминг:   {ss} → {se}  ({dur:.0f} сек)\n")
+            f.write(f"  Длина:     {clip.get('duration_reason','—')}\n")
+            f.write(f"  Хук:       {clip.get('hook','—')}\n")
+            f.write(f"  🔥 Почему: {clip.get('why_viral','—')}\n")
+            f.write(f"  Файл:      {fp}\n\n")
+    print(f"\n📄 Отчёт: {path}")
+
+
+# ══════════════════════════════════════════════════════
+#  MAIN
+# ══════════════════════════════════════════════════════
+
+# ══════════════════════════════════════════════════════
+#  MAIN
+# ══════════════════════════════════════════════════════
+
+def _ask_next_video() -> tuple[str, bool] | None:
+    """
+    Показывает меню после завершения обработки.
+    Возвращает (source, is_file) или None если выход.
+    """
+    print("\n" + "─"*58)
+    print("  Что делаем дальше?")
+    print()
+    print("    1 — Обработать новый YouTube URL")
+    print("    2 — Обработать файл на компьютере")
+    print("    3 — Выйти")
+    print("─"*58)
+
+    while True:
+        choice = input("  Выбор (1/2/3): ").strip()
+        if choice == "1":
+            url = input("  YouTube URL: ").strip()
+            if not url:
+                print("  Ссылка не введена, попробуй снова.")
+                continue
+            return url, False
+        elif choice == "2":
+            print("  TIP: перетащи файл в это окно — путь вставится автоматически!")
+            path = input("  Путь к файлу: ").strip().strip('"')
+            if not path:
+                print("  Путь не введён, попробуй снова.")
+                continue
+            if not os.path.exists(path):
+                print(f"  ❌ Файл не найден: {path}")
+                continue
+            return path, True
+        elif choice == "3":
+            return None
+        else:
+            print("  Введи 1, 2 или 3.")
+
+
+def _process_one(video_path: str, lang_override: str | None = None) -> None:
+    """Транскрипция + поиск клипов + рендер для одного видео."""
+    global OUTPUT_DIR, CLIP_COUNT, MIN_CLIP_SEC, MAX_CLIP_SEC
+
+    duration = get_duration(video_path)
+    log(f"Длина видео: {int(duration//60)} мин {int(duration%60)} сек", "📏")
+
+    segments, lang = transcribe(video_path)
+    if lang_override:
+        lang = lang_override
+    lang_name = "Русский 🇷🇺" if lang == "ru" else f"{lang.upper()} 🌐"
+    log(f"Язык: {lang_name}", "🗣️")
+
+    clips = find_viral_moments(segments, duration, lang)
+    if not clips:
+        print("\n⚠️  Llama не нашёл подходящих моментов.")
+        return
+
+    output_files = []
+    for i, clip in enumerate(clips[:CLIP_COUNT], 1):
+        fp = render_clip(video_path, clip, segments, i, lang)
+        output_files.append(fp)
+
+    save_report(clips[:CLIP_COUNT], output_files, lang)
+
+    # ── Очистка temp ──
+    try:
+        shutil.rmtree(TEMP_DIR, ignore_errors=True)
+        os.makedirs(TEMP_DIR, exist_ok=True)
+        log("Папка temp очищена", "🧹")
+    except Exception as e:
+        print(f"   ⚠️  Не удалось очистить temp: {e}")
+
+    print("\n" + "═"*58)
+    print("  ✅  ВСЁ ГОТОВО!")
+    print("═"*58)
+    for fp in output_files:
+        print(f"  🎬 {fp}")
+    abs_out = os.path.abspath(OUTPUT_DIR)
+    print(f"\n  📁 Папка с клипами: {abs_out}")
+
+    # Открываем папку в проводнике (Windows/Mac/Linux)
+    try:
+        if sys.platform == "win32":
+            os.startfile(abs_out)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", abs_out])
+        else:
+            subprocess.Popen(["xdg-open", abs_out])
+    except Exception:
+        pass
+
+
+def main():
+    global CLIP_COUNT, MIN_CLIP_SEC, MAX_CLIP_SEC, OUTPUT_DIR
+
+    parser = argparse.ArgumentParser(
+        description="🎬 Viral Clips Bot v4.3",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Примеры использования:
+  python bot.py https://www.youtube.com/watch?v=XXXXX
+  python bot.py --file C:\\Videos\\myvideo.mp4
+  python bot.py --file C:\\Videos\\myvideo.mp4 --clips 10
+        """
+    )
+
+    source = parser.add_mutually_exclusive_group(required=False)
+    source.add_argument("url",    nargs="?", default=None, help="YouTube ссылка")
+    source.add_argument("--file", dest="file",             help="Путь к локальному файлу")
+
+    parser.add_argument("--clips",   type=int, default=CLIP_COUNT,   help=f"Кол-во клипов (def {CLIP_COUNT})")
+    parser.add_argument("--min-sec", type=int, default=MIN_CLIP_SEC, help=f"Мин. длина сек (def {MIN_CLIP_SEC})")
+    parser.add_argument("--max-sec", type=int, default=MAX_CLIP_SEC, help=f"Макс. длина сек (def {MAX_CLIP_SEC})")
+    parser.add_argument("--output",  default=OUTPUT_DIR,             help="Папка вывода")
+
+    args = parser.parse_args()
+
+    CLIP_COUNT   = args.clips
+    MIN_CLIP_SEC = args.min_sec
+    MAX_CLIP_SEC = args.max_sec
+    OUTPUT_DIR   = args.output
+
+    if not os.environ.get("GROQ_API_KEY"):
+        print("\n❌ Нет GROQ_API_KEY!")
+        print("   Получить БЕСПЛАТНО: console.groq.com → API Keys")
+        sys.exit(1)
+
+    print("\n" + "═"*58)
+    print("  🎬  VIRAL CLIPS BOT  v4.3")
+    print("  word-by-word karaoke | auto-lang | Llama-70B | зональный анализ")
+    print("═"*58)
+
+    os.makedirs(TEMP_DIR,   exist_ok=True)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    # ── Определяем первый источник (из аргументов или интерактивно) ──
+    first_url  = args.url
+    first_file = args.file
+
+    if not first_url and not first_file:
+        # Запущен без аргументов — спрашиваем
+        result = _ask_next_video()
+        if result is None:
+            print("\n  До свидания! 👋")
+            return
+        src, is_file = result
+        if is_file:
+            first_file = src
+        else:
+            first_url = src
+
+    # ── Проверка зависимостей один раз ──
+    check_dependencies(need_ytdlp=bool(first_url))
+
+    # ── Главный цикл ──
+    current_url  = first_url
+    current_file = first_file
+
+    while True:
+        try:
+            print(f"\n  Источник: {'📂 Файл' if current_file else '▶️  YouTube'}")
+            print(f"  {'Файл' if current_file else 'URL'}:     {current_file or current_url}")
+            print(f"  Клипов:   до {CLIP_COUNT}  |  Длина: {MIN_CLIP_SEC}–{MAX_CLIP_SEC} сек")
+            print(f"  Вывод:    {OUTPUT_DIR}/")
+            print("─"*58)
+
+            if current_file:
+                video_path = use_local_file(current_file)
+            else:
+                video_path = download_video(current_url)
+
+            _process_one(video_path)
+
+        except KeyboardInterrupt:
+            print("\n\n⛔ Прервано")
+            break
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"\n\n❌ Ошибка: {e}")
+            import traceback; traceback.print_exc()
+
+        # ── Меню следующего видео ──
+        result = _ask_next_video()
+        if result is None:
+            print("\n  До свидания! 👋\n")
+            break
+
+        src, is_file = result
+        if is_file:
+            current_file = src
+            current_url  = None
+        else:
+            current_url  = src
+            current_file = None
+
+
+if __name__ == "__main__":
+    main()
