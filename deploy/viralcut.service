@@ -1,0 +1,26 @@
+[Unit]
+Description=ViralCut – AI Viral Clip Generator
+After=network.target
+
+[Service]
+Type=simple
+User=viralcut
+WorkingDirectory=/opt/viralcut/web
+ExecStart=/opt/viralcut/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+
+# ── Переменные окружения ──
+# Вставь сюда свой Groq API ключ:
+Environment=GROQ_API_KEY=ВСТАВЬ_КЛЮЧ_СЮДА
+
+# Опционально — HuggingFace токен для Whisper:
+Environment=HF_TOKEN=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
+
+# Логи
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=viralcut
+
+[Install]
+WantedBy=multi-user.target
