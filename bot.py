@@ -463,7 +463,7 @@ def transcribe(video_path: str) -> tuple:
         sys.exit(1)
 
     t0    = time.time()
-    model = WhisperModel("base", device="cpu", compute_type="int8")
+    model = WhisperModel("tiny", device="cpu", compute_type="int8")
 
     # Транскрибируем с прогресс-баром по времени аудио
     print(f"   Прогресс транскрипции:\n")
