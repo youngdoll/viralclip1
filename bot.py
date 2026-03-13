@@ -274,42 +274,62 @@ def _prepare_cookies() -> str | None:
     """
     Готовит cookies.txt для yt-dlp.
     Порядок:
-      1) YT_COOKIES_B64 — base64-encoded содержимое cookies.txt (из Railway Variables)
-      2) YT_COOKIES     — raw текст cookies.txt
-      3) cookies.txt рядом с bot.py — если файл существует
+      1) YT_COOKIES_GZ  — gzip+base64 (компактный, рекомендуется)
+      2) YT_COOKIES_B64 — base64 без сжатия
+      3) cookies.txt рядом с bot.py
     Возвращает путь к файлу или None.
     """
-    import base64
+    import base64, gzip
 
     bot_dir      = Path(os.path.dirname(os.path.abspath(__file__)))
     cookies_path = bot_dir / "cookies.txt"
 
-    # Вариант 1: base64 из env (рекомендуется для Railway)
-    b64 = os.environ.get("YT_COOKIES_B64", "").strip()
-    if b64:
-        try:
-            raw = base64.b64decode(b64).decode("utf-8")
-            cookies_path.write_text(raw, encoding="utf-8")
-            print(f"   🍪 cookies.txt восстановлен из YT_COOKIES_B64")
-            return str(cookies_path)
-        except Exception as e:
-            print(f"   ⚠️  Ошибка декодирования YT_COOKIES_B64: {e}")
-
-    # Вариант 2: raw текст из env
-    raw = os.environ.get("YT_COOKIES", "").strip()
-    if raw:
-        try:
-            cookies_path.write_text(raw, encoding="utf-8")
-            print(f"   🍪 cookies.txt записан из YT_COOKIES")
-            return str(cookies_path)
-        except Exception as e:
-            print(f"   ⚠️  Ошибка записи YT_COOKIES: {e}")
-
-    # Вариант 3: файл уже лежит рядом
-    if cookies_path.exists() and cookies_path.stat().st_size > 100:
-        print(f"   🍪 cookies.txt найден на диске")
+    def _write_cookies(raw: str) -> str:
+        """Записывает cookies, проверяет формат Netscape и возвращает путь."""
+        # Базовая проверка формата
+        if "# Netscape HTTP Cookie File" not in raw and ".youtube.com" not in raw:
+            print(f"   ⚠️  cookies: подозрительный формат (нет Netscape header или .youtube.com)")
+            print(f"   ⚠️  Первые 200 символов: {repr(raw[:200])}")
+        cookies_path.write_text(raw, encoding="utf-8")
+        lines = [l for l in raw.splitlines() if l.strip() and not l.startswith("#")]
+        yt_lines = [l for l in lines if "youtube" in l or "google" in l]
+        print(f"   🍪 cookies.txt: {len(lines)} записей, из них YouTube/Google: {len(yt_lines)}, размер: {len(raw)} байт")
         return str(cookies_path)
 
+    # Вариант 1: gzip+base64 (меньше в 3-5 раз → влезает в Railway Variables)
+    gz = os.environ.get("YT_COOKIES_GZ", "").strip()
+    if gz:
+        try:
+            raw = gzip.decompress(base64.b64decode(gz)).decode("utf-8")
+            print(f"   🍪 cookies из YT_COOKIES_GZ (сжатые, {len(gz)} → {len(raw)} байт)")
+            return _write_cookies(raw)
+        except Exception as e:
+            print(f"   ⚠️  Ошибка YT_COOKIES_GZ: {e}")
+
+    # Вариант 2: base64 без сжатия
+    b64 = os.environ.get("YT_COOKIES_B64", "").strip()
+    if b64:
+        print(f"   🍪 YT_COOKIES_B64 найден, длина строки: {len(b64)} символов")
+        try:
+            # Railway может обрезать строку — проверяем padding
+            missing = len(b64) % 4
+            if missing:
+                b64 += "=" * (4 - missing)
+                print(f"   🍪 Добавлен padding base64: +{4 - missing} символов")
+            raw = base64.b64decode(b64).decode("utf-8")
+            print(f"   🍪 Декодировано: {len(raw)} байт")
+            return _write_cookies(raw)
+        except Exception as e:
+            print(f"   ⚠️  Ошибка YT_COOKIES_B64: {e}")
+            print(f"   ⚠️  Длина b64: {len(b64)}, последние 20 символов: {repr(b64[-20:])}")
+
+    # Вариант 3: файл рядом с bot.py
+    if cookies_path.exists() and cookies_path.stat().st_size > 100:
+        sz = cookies_path.stat().st_size
+        print(f"   🍪 cookies.txt на диске ({sz} байт)")
+        return str(cookies_path)
+
+    print("   ℹ️  Cookies не найдены (YT_COOKIES_GZ / YT_COOKIES_B64 / cookies.txt)")
     return None
 
 
