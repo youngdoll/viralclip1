@@ -1088,9 +1088,23 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
     with open(ass_p, "w", encoding="utf-8") as f:
         f.write(build_ass(segments, clip["start"], clip["end"], lang))
 
-    ass_escaped = ass_p.replace("\\", "/")
-    if re.match(r'^[A-Za-z]:', ass_escaped):
-        ass_escaped = ass_escaped.replace(":", "\\:", 1)
+    # Экранирование пути для ffmpeg filtergraph (Linux и Windows)
+    # ffmpeg требует: обратные слеши → прямые, двоеточия → \:, пробелы → \ 
+    def _esc_ass(p: str) -> str:
+        p = os.path.abspath(p)
+        if sys.platform == "win32":
+            p = p.replace("\\", "/")
+            # Windows: экранируем только букву диска C: → C\:
+            if re.match(r'^[A-Za-z]:', p):
+                p = p[0] + "\\:" + p[2:]
+        else:
+            # Linux: экранируем двоеточия и пробелы
+            p = p.replace("\\", "/")
+            p = p.replace(":", "\\:")
+            p = p.replace(" ", "\\ ")
+        return p
+
+    ass_escaped = _esc_ass(ass_p)
 
     cmd = [
         "ffmpeg", "-y",
@@ -1115,12 +1129,21 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
 
     print(f"   $ ffmpeg  [crop → scale → subtitles → encode]\n")
 
+    stderr_lines = []
     process = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace"
     )
+
+    # Читаем stdout (прогресс) и stderr (ошибки) параллельно
+    import threading as _th
+    def _read_stderr():
+        for l in process.stderr:
+            stderr_lines.append(l.rstrip())
+    _t = _th.Thread(target=_read_stderr, daemon=True)
+    _t.start()
 
     current = 0.0
     for line in process.stdout:
@@ -1134,9 +1157,13 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
                 pass
 
     process.wait()
+    _t.join(timeout=2)
+
     if process.returncode != 0:
-        print(f"\n❌ FFmpeg упал на клипе {idx}")
-        sys.exit(1)
+        # Показываем последние строки stderr для диагностики
+        err_tail = "\n".join(stderr_lines[-15:])
+        print(f"\n❌ FFmpeg ошибка на клипе {idx}:\n{err_tail}")
+        raise RuntimeError(f"FFmpeg failed on clip {idx}: {err_tail[-300:]}")
 
     print_done(f"clip_{idx:02d} готов")
     log(f"💾 {out_p}", "✅")
@@ -1230,9 +1257,20 @@ def _process_one(video_path: str, lang_override: str | None = None) -> None:
         return
 
     output_files = []
+    failed = 0
     for i, clip in enumerate(clips[:CLIP_COUNT], 1):
-        fp = render_clip(video_path, clip, segments, i, lang)
-        output_files.append(fp)
+        try:
+            fp = render_clip(video_path, clip, segments, i, lang)
+            output_files.append(fp)
+        except Exception as e:
+            failed += 1
+            print(f"\n   ⚠️  Клип {i} пропущен: {e}")
+            continue
+
+    if not output_files:
+        raise RuntimeError("Все клипы упали при рендере — смотри ошибки выше")
+    if failed:
+        print(f"\n   ⚠️  Пропущено клипов: {failed} из {len(clips[:CLIP_COUNT])}")
 
     save_report(clips[:CLIP_COUNT], output_files, lang)
 
