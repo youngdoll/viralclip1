@@ -7,142 +7,91 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#09090f;
-  --s1:#111219;
-  --s2:#16182a;
-  --b1:#1e2138;
-  --b2:#2d3154;
-  --pr:#7c6fef;
-  --prh:#a89cf7;
-  --ac:#f59e0b;
-  --gr:#10b981;
-  --rd:#ef4444;
-  --tx:#e8eaf6;
-  --mu:#6b7280;
-  --r:14px;
-  --rs:8px;
+  --bg:#09090f;--s1:#111219;--s2:#16182a;--b1:#1e2138;--b2:#2d3154;
+  --pr:#7c6fef;--prh:#a89cf7;--ac:#f59e0b;--gr:#10b981;--rd:#ef4444;
+  --tx:#e8eaf6;--mu:#6b7280;--r:14px;--rs:8px;
   --font:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;
 }
 html{scroll-behavior:smooth}
 body{font-family:var(--font);background:var(--bg);color:var(--tx);min-height:100vh}
-::-webkit-scrollbar{width:5px}
-::-webkit-scrollbar-track{background:var(--s1)}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:var(--s1)}
 ::-webkit-scrollbar-thumb{background:var(--b2);border-radius:3px}
 
-/* ─── HEADER ─── */
-header{
-  position:sticky;top:0;z-index:50;
-  background:rgba(9,9,15,.9);backdrop-filter:blur(18px);
-  border-bottom:1px solid var(--b1);
-  height:60px;padding:0 28px;
-  display:flex;align-items:center;justify-content:space-between;
-}
+/* HEADER */
+header{position:sticky;top:0;z-index:50;background:rgba(9,9,15,.9);backdrop-filter:blur(18px);
+  border-bottom:1px solid var(--b1);height:60px;padding:0 28px;
+  display:flex;align-items:center;justify-content:space-between;}
 .logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--tx)}
-.logo-box{
-  width:34px;height:34px;border-radius:9px;
-  background:linear-gradient(135deg,var(--pr),#a855f7);
-  display:flex;align-items:center;justify-content:center;font-size:16px;
-}
+.logo-box{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--pr),#a855f7);
+  display:flex;align-items:center;justify-content:center;font-size:16px;}
 .logo-text{font-size:20px;font-weight:800;letter-spacing:-.5px}
 .logo-text b{color:var(--prh)}
 .ttl{font-size:12px;color:var(--mu);background:var(--s2);border:1px solid var(--b1);
-     padding:3px 10px;border-radius:99px;cursor:default}
+  padding:3px 10px;border-radius:99px;cursor:default}
 .ttl span{color:var(--ac)}
 
-/* ─── HERO ─── */
-.hero{text-align:center;padding:60px 24px 44px;position:relative;overflow:hidden}
-.hero::before{
-  content:'';position:absolute;top:-80px;left:50%;transform:translateX(-50%);
-  width:700px;height:350px;
-  background:radial-gradient(ellipse,rgba(124,111,239,.12) 0%,transparent 70%);
-  pointer-events:none;
-}
-.badge{
-  display:inline-flex;align-items:center;gap:6px;
-  padding:4px 14px;border-radius:99px;margin-bottom:18px;
-  background:rgba(124,111,239,.1);border:1px solid rgba(124,111,239,.25);
-  color:var(--prh);font-size:13px;font-weight:500;
-}
-h1{font-size:clamp(34px,5.5vw,58px);font-weight:900;
-   letter-spacing:-2px;line-height:1.1;margin-bottom:14px}
-.gr{background:linear-gradient(135deg,var(--prh),#c084fc,var(--ac));
-    -webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.sub{color:var(--mu);font-size:17px;max-width:480px;margin:0 auto}
+/* HERO */
+.hero{text-align:center;padding:56px 24px 40px;position:relative;overflow:hidden}
+.hero::before{content:'';position:absolute;top:-80px;left:50%;transform:translateX(-50%);
+  width:700px;height:350px;background:radial-gradient(ellipse,rgba(124,111,239,.12) 0%,transparent 70%);pointer-events:none;}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 14px;border-radius:99px;margin-bottom:18px;
+  background:rgba(124,111,239,.1);border:1px solid rgba(124,111,239,.25);color:var(--prh);font-size:13px;font-weight:500;}
+h1{font-size:clamp(30px,5vw,54px);font-weight:900;letter-spacing:-2px;line-height:1.1;margin-bottom:14px}
+.gr{background:linear-gradient(135deg,var(--prh),#c084fc,var(--ac));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{color:var(--mu);font-size:16px;max-width:480px;margin:0 auto}
 
-/* ─── MAIN WRAP ─── */
-.wrap{max-width:680px;margin:0 auto;padding:0 20px 80px}
+/* WRAP */
+.wrap{max-width:720px;margin:0 auto;padding:0 20px 80px}
 
-/* ─── CARD ─── */
+/* CARD */
 .card{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r);overflow:hidden}
 
-/* ─── TABS ─── */
+/* TABS */
 .tabs{display:flex;border-bottom:1px solid var(--b1)}
-.tab{flex:1;padding:15px;text-align:center;cursor:pointer;
-     font-size:14px;font-weight:500;color:var(--mu);
-     border-bottom:2px solid transparent;margin-bottom:-1px;
-     transition:all .2s;user-select:none}
-.tab:hover{color:var(--tx)}
-.tab.on{color:var(--prh);border-bottom-color:var(--pr)}
-.panel{display:none;padding:26px}
-.panel.on{display:block}
+.tab{flex:1;padding:15px;text-align:center;cursor:pointer;font-size:14px;font-weight:500;
+  color:var(--mu);border-bottom:2px solid transparent;margin-bottom:-1px;transition:all .2s;user-select:none}
+.tab:hover{color:var(--tx)}.tab.on{color:var(--prh);border-bottom-color:var(--pr)}
+.panel{display:none;padding:26px}.panel.on{display:block}
 
-/* ─── INPUTS ─── */
+/* INPUTS */
 label{display:block;font-size:12px;color:var(--mu);margin-bottom:7px;font-weight:500;text-transform:uppercase;letter-spacing:.4px}
-input[type=text],input[type=url]{
-  width:100%;background:var(--s2);border:1px solid var(--b2);
-  color:var(--tx);border-radius:var(--rs);padding:13px 16px;
-  font-size:15px;outline:none;font-family:var(--font);transition:border-color .2s;
-}
+input[type=url],input[type=text]{width:100%;background:var(--s2);border:1px solid var(--b2);
+  color:var(--tx);border-radius:var(--rs);padding:13px 16px;font-size:15px;outline:none;font-family:var(--font);transition:border-color .2s;}
 input:focus{border-color:var(--pr);box-shadow:0 0 0 3px rgba(124,111,239,.12)}
 input::placeholder{color:var(--mu)}
-input[type=number]{
-  width:100%;background:var(--s2);border:1px solid var(--b2);
-  color:var(--tx);border-radius:var(--rs);padding:11px 14px;
-  font-size:14px;outline:none;font-family:var(--font);transition:border-color .2s;
-}
+input[type=number]{width:100%;background:var(--s2);border:1px solid var(--b2);color:var(--tx);
+  border-radius:var(--rs);padding:11px 14px;font-size:14px;outline:none;font-family:var(--font);transition:border-color .2s;}
 input[type=number]:focus{border-color:var(--pr)}
 .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
 
-/* ─── DROPZONE ─── */
+/* DROPZONE */
 .dz{border:2px dashed var(--b2);border-radius:var(--r);padding:38px 20px;
-    text-align:center;cursor:pointer;transition:all .2s;position:relative}
+  text-align:center;cursor:pointer;transition:all .2s;position:relative}
 .dz:hover,.dz.over{border-color:var(--pr);background:rgba(124,111,239,.04)}
 .dz input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .dz-ico{font-size:38px;margin-bottom:10px}
 .dz-t{font-size:15px;font-weight:600;margin-bottom:5px}
 .dz-s{font-size:13px;color:var(--mu)}
-.dz-file{margin-top:12px;padding:8px 16px;border-radius:var(--rs);
-         background:rgba(124,111,239,.1);border:1px solid rgba(124,111,239,.25);
-         font-size:13px;color:var(--prh);display:none}
+.dz-file{margin-top:12px;padding:8px 16px;border-radius:var(--rs);background:rgba(124,111,239,.1);
+  border:1px solid rgba(124,111,239,.25);font-size:13px;color:var(--prh);display:none}
 
-/* ─── SUBMIT BTN ─── */
-.btn-go{
-  width:100%;margin-top:22px;padding:14px;
-  border-radius:var(--rs);border:none;cursor:pointer;
-  background:linear-gradient(135deg,var(--pr),#a855f7);
-  color:#fff;font-size:16px;font-weight:700;font-family:var(--font);
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  transition:opacity .2s,transform .1s;
-}
+/* SUBMIT BTN */
+.btn-go{width:100%;margin-top:22px;padding:14px;border-radius:var(--rs);border:none;cursor:pointer;
+  background:linear-gradient(135deg,var(--pr),#a855f7);color:#fff;font-size:16px;font-weight:700;
+  font-family:var(--font);display:flex;align-items:center;justify-content:center;gap:8px;
+  transition:opacity .2s,transform .1s;}
 .btn-go:hover:not(:disabled){opacity:.88;transform:translateY(-1px)}
 .btn-go:disabled{opacity:.4;cursor:not-allowed;transform:none}
 
-/* ─── PROGRESS ─── */
+/* PROGRESS */
 #prog{margin-top:22px;display:none}
 .prog-card{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r);padding:32px 28px;text-align:center}
 .prog-title{font-size:17px;font-weight:700;margin-bottom:6px}
 .prog-sub{font-size:13px;color:var(--mu);margin-bottom:28px}
-
-/* Steps */
 .steps{display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:28px;flex-wrap:wrap;gap:4px}
 .step{display:flex;flex-direction:column;align-items:center;gap:5px;position:relative;min-width:70px}
-.step-ico{
-  width:42px;height:42px;border-radius:50%;
-  display:flex;align-items:center;justify-content:center;
-  font-size:18px;
-  border:2px solid var(--b2);background:var(--s2);
-  transition:all .3s;
-}
+.step-ico{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:18px;border:2px solid var(--b2);background:var(--s2);transition:all .3s;}
 .step.done .step-ico{border-color:var(--gr);background:rgba(16,185,129,.12);color:var(--gr)}
 .step.active .step-ico{border-color:var(--pr);background:rgba(124,111,239,.12);animation:stepPulse 1.2s infinite}
 .step-lbl{font-size:11px;color:var(--mu);text-align:center;line-height:1.3}
@@ -150,125 +99,93 @@ input[type=number]:focus{border-color:var(--pr)}
 .step-conn{width:24px;height:2px;background:var(--b2);margin-top:-16px;transition:background .3s}
 .step-conn.done{background:var(--gr)}
 @keyframes stepPulse{0%,100%{box-shadow:0 0 0 0 rgba(124,111,239,.4)}50%{box-shadow:0 0 0 6px rgba(124,111,239,0)}}
-
-/* Progress bar */
 .pbar-wrap{margin-bottom:10px}
 .pbar-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mu);margin-bottom:7px}
 .pbar{background:var(--s2);border-radius:4px;height:7px;overflow:hidden}
-.pfill{
-  height:100%;border-radius:4px;
-  background:linear-gradient(90deg,var(--pr),#a855f7);
-  transition:width .5s ease;width:0%;
-}
+.pfill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--pr),#a855f7);transition:width .5s ease;width:0%}
 
-/* ─── RESULTS ─── */
+/* RESULTS */
 #results{margin-top:22px;display:none}
 .res-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 .res-title{font-size:17px;font-weight:700}
-
-/* Select toolbar */
-.sel-bar{
-  display:flex;align-items:center;gap:10px;
-  padding:12px 16px;border-radius:var(--rs);
-  background:var(--s2);border:1px solid var(--b1);
-  margin-bottom:14px;
-}
+.sel-bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:var(--rs);
+  background:var(--s2);border:1px solid var(--b1);margin-bottom:14px;}
 .sel-info{font-size:13px;color:var(--mu);flex:1}
 .sel-info b{color:var(--tx)}
-.btn-sm{
-  padding:7px 16px;border-radius:var(--rs);font-size:13px;font-weight:600;
-  border:none;cursor:pointer;font-family:var(--font);transition:all .2s;
-}
+.btn-sm{padding:7px 16px;border-radius:var(--rs);font-size:13px;font-weight:600;
+  border:none;cursor:pointer;font-family:var(--font);transition:all .2s;}
 .btn-sel-all{background:var(--s1);border:1px solid var(--b2);color:var(--tx)}
 .btn-sel-all:hover{border-color:var(--pr);color:var(--prh)}
-.btn-dl-sel{
-  background:linear-gradient(135deg,var(--pr),#a855f7);
-  color:#fff;opacity:.5;cursor:not-allowed;
-}
+.btn-dl-sel{background:linear-gradient(135deg,var(--pr),#a855f7);color:#fff;opacity:.5;cursor:not-allowed}
 .btn-dl-sel.active{opacity:1;cursor:pointer}
 .btn-dl-sel.active:hover{opacity:.85}
-
-/* New video button */
-.btn-new{
-  width:100%;padding:13px;margin-top:18px;
-  border-radius:var(--rs);border:1px dashed var(--b2);
-  background:transparent;color:var(--mu);
-  font-size:14px;font-weight:500;font-family:var(--font);
-  cursor:pointer;transition:all .2s;
-}
+.btn-new{width:100%;padding:13px;margin-top:18px;border-radius:var(--rs);border:1px dashed var(--b2);
+  background:transparent;color:var(--mu);font-size:14px;font-weight:500;font-family:var(--font);cursor:pointer;transition:all .2s;}
 .btn-new:hover{border-color:var(--pr);color:var(--prh)}
 
-/* Clips grid */
-.clips-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.clip-card{
-  background:var(--s1);border:2px solid var(--b1);
-  border-radius:var(--r);overflow:hidden;
-  cursor:pointer;transition:all .2s;position:relative;
-}
-.clip-card:hover{border-color:var(--b2);transform:translateY(-2px)}
-.clip-card.selected{border-color:var(--pr);background:rgba(124,111,239,.06)}
-.clip-check{
-  position:absolute;top:9px;right:9px;
-  width:22px;height:22px;border-radius:50%;
-  background:rgba(0,0,0,.6);border:2px solid var(--b2);
-  display:flex;align-items:center;justify-content:center;
-  font-size:11px;color:transparent;transition:all .2s;z-index:2;
-}
+/* CLIPS GRID */
+.clips-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+
+.clip-card{background:var(--s1);border:2px solid var(--b1);border-radius:var(--r);
+  overflow:hidden;transition:all .2s;position:relative;}
+.clip-card:hover{border-color:var(--b2);transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.clip-card.selected{border-color:var(--pr);background:rgba(124,111,239,.05)}
+
+/* Checkbox overlay */
+.clip-check{position:absolute;top:9px;right:9px;z-index:10;
+  width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.7);border:2px solid var(--b2);
+  display:flex;align-items:center;justify-content:center;font-size:12px;
+  color:transparent;transition:all .2s;cursor:pointer;}
 .clip-card.selected .clip-check{background:var(--pr);border-color:var(--pr);color:#fff}
-.clip-thumb{
-  background:var(--s2);aspect-ratio:9/16;
-  display:flex;align-items:center;justify-content:center;
-  font-size:28px;color:var(--mu);
-  max-height:160px;position:relative;
-}
-.clip-num{
-  position:absolute;bottom:7px;left:7px;
-  background:rgba(0,0,0,.75);color:var(--ac);
-  padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;
-}
-.clip-info{padding:10px 12px}
-.clip-name{font-size:12px;font-weight:600;margin-bottom:3px;
-           word-break:break-all;line-height:1.3;
-           display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.clip-meta{font-size:11px;color:var(--mu)}
 
-/* ─── TTL NOTICE ─── */
-.ttl-notice{
-  margin-top:14px;padding:11px 16px;border-radius:var(--rs);
+/* Video thumbnail area */
+.clip-video-wrap{position:relative;aspect-ratio:9/16;background:#000;overflow:hidden;max-height:220px}
+.clip-video-wrap video{width:100%;height:100%;object-fit:cover;display:block;cursor:pointer}
+.clip-play-btn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.35);transition:opacity .2s;pointer-events:none;}
+.clip-play-btn svg{width:48px;height:48px;filter:drop-shadow(0 2px 8px rgba(0,0,0,.6))}
+.clip-card:hover .clip-play-btn{opacity:0}
+.clip-card.playing .clip-play-btn{display:none}
+.clip-num{position:absolute;bottom:8px;left:8px;z-index:5;
+  background:rgba(0,0,0,.8);color:var(--ac);padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;}
+
+/* Clip info */
+.clip-info{padding:10px 12px 12px}
+.clip-name{font-size:12px;font-weight:600;margin-bottom:6px;line-height:1.4;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.clip-actions{display:flex;gap:8px}
+.btn-clip{flex:1;padding:7px 0;border-radius:var(--rs);font-size:12px;font-weight:600;
+  font-family:var(--font);cursor:pointer;transition:all .2s;border:none;text-align:center;}
+.btn-clip-dl{background:linear-gradient(135deg,var(--pr),#a855f7);color:#fff}
+.btn-clip-dl:hover{opacity:.85}
+.btn-clip-sel{background:var(--s2);border:1px solid var(--b2);color:var(--mu)}
+.btn-clip-sel:hover{border-color:var(--pr);color:var(--prh)}
+.clip-card.selected .btn-clip-sel{border-color:var(--pr);color:var(--prh);background:rgba(124,111,239,.1)}
+
+/* TTL */
+.ttl-notice{margin-top:14px;padding:11px 16px;border-radius:var(--rs);
   background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.2);
-  font-size:12px;color:#d97706;text-align:center;
-}
+  font-size:12px;color:#d97706;text-align:center;}
 
-/* ─── ERROR ─── */
-#err-box{margin-top:22px;display:none;
-  padding:18px 20px;border-radius:var(--r);
+/* ERROR */
+#err-box{margin-top:22px;display:none;padding:18px 20px;border-radius:var(--r);
   background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25)}
-.err-title{font-size:14px;font-weight:700;color:var(--rd);margin-bottom:6px}
-.err-msg{font-size:13px;color:#fca5a5}
+.err-title{font-size:14px;font-weight:700;color:var(--rd);margin-bottom:8px}
+.err-msg{font-size:13px;color:#fca5a5;line-height:1.6;white-space:pre-line}
 
-/* ─── TOAST ─── */
-#toast{
-  position:fixed;bottom:24px;right:24px;z-index:999;
-  padding:11px 18px;border-radius:var(--rs);
-  background:var(--s2);border:1px solid var(--b2);
-  font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.4);
-  transform:translateY(60px);opacity:0;transition:all .3s;
-  max-width:300px;
-}
+/* TOAST */
+#toast{position:fixed;bottom:24px;right:24px;z-index:999;padding:11px 18px;border-radius:var(--rs);
+  background:var(--s2);border:1px solid var(--b2);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.4);
+  transform:translateY(60px);opacity:0;transition:all .3s;max-width:320px;}
 #toast.show{transform:translateY(0);opacity:1}
 
-/* ─── FOOTER ─── */
-footer{border-top:1px solid var(--b1);text-align:center;
-       padding:22px;color:var(--mu);font-size:12px}
+footer{border-top:1px solid var(--b1);text-align:center;padding:22px;color:var(--mu);font-size:12px}
 </style>
 </head>
 <body>
 
 <header>
-  <a class="logo" href="/">
-    <div class="logo-box">✂</div>
-    <div class="logo-text">Viral<b>Cut</b></div>
-  </a>
+  <a class="logo" href="/"><div class="logo-box">✂</div><div class="logo-text">Viral<b>Cut</b></div></a>
   <div class="ttl" id="ttl-badge" style="display:none">
     Клипы удалятся через <span id="ttl-counter">2:00:00</span>
   </div>
@@ -282,14 +199,11 @@ footer{border-top:1px solid var(--b1);text-align:center;
 
 <main class="wrap">
 
-  <!-- ФОРМА -->
   <div class="card" id="form-card">
     <div class="tabs">
       <div class="tab on" data-tab="url">▶️ &nbsp;YouTube</div>
       <div class="tab" data-tab="file">📂 &nbsp;Файл</div>
     </div>
-
-    <!-- URL -->
     <div class="panel on" id="panel-url">
       <label>YouTube ссылка</label>
       <input type="url" id="url-inp" placeholder="https://www.youtube.com/watch?v=..."/>
@@ -300,8 +214,6 @@ footer{border-top:1px solid var(--b1);text-align:center;
       </div>
       <button class="btn-go" id="btn-url">✦ &nbsp;Нарезать клипы</button>
     </div>
-
-    <!-- FILE -->
     <div class="panel" id="panel-file">
       <div class="dz" id="dz">
         <input type="file" id="file-inp" accept=".mp4,.mkv,.webm,.mov,.avi"/>
@@ -319,36 +231,19 @@ footer{border-top:1px solid var(--b1);text-align:center;
     </div>
   </div>
 
-  <!-- ПРОГРЕСС -->
   <div id="prog">
     <div class="prog-card">
       <div class="prog-title" id="prog-title">Обрабатываю видео...</div>
       <div class="prog-sub" id="prog-sub">Это займёт несколько минут</div>
-
-      <!-- Steps -->
       <div class="steps" id="steps-row">
-        <div class="step" id="s-download">
-          <div class="step-ico">⬇️</div>
-          <div class="step-lbl">Загрузка</div>
-        </div>
+        <div class="step" id="s-download"><div class="step-ico">⬇️</div><div class="step-lbl">Загрузка</div></div>
         <div class="step-conn" id="c1"></div>
-        <div class="step" id="s-transcribe">
-          <div class="step-ico">🎙️</div>
-          <div class="step-lbl">Транскрипция</div>
-        </div>
+        <div class="step" id="s-transcribe"><div class="step-ico">🎙️</div><div class="step-lbl">Транскрипция</div></div>
         <div class="step-conn" id="c2"></div>
-        <div class="step" id="s-analyze">
-          <div class="step-ico">🤖</div>
-          <div class="step-lbl">Анализ ИИ</div>
-        </div>
+        <div class="step" id="s-analyze"><div class="step-ico">🤖</div><div class="step-lbl">Анализ ИИ</div></div>
         <div class="step-conn" id="c3"></div>
-        <div class="step" id="s-render">
-          <div class="step-ico">🎬</div>
-          <div class="step-lbl">Рендер</div>
-        </div>
+        <div class="step" id="s-render"><div class="step-ico">🎬</div><div class="step-lbl">Рендер</div></div>
       </div>
-
-      <!-- Bar -->
       <div class="pbar-wrap">
         <div class="pbar-meta">
           <span id="pbar-label">Инициализация...</span>
@@ -359,53 +254,40 @@ footer{border-top:1px solid var(--b1);text-align:center;
     </div>
   </div>
 
-  <!-- ОШИБКА -->
   <div id="err-box">
     <div class="err-title">Произошла ошибка</div>
     <div class="err-msg" id="err-msg"></div>
   </div>
 
-  <!-- РЕЗУЛЬТАТЫ -->
   <div id="results">
     <div class="res-header">
       <div class="res-title" id="res-title">Готовые клипы</div>
     </div>
-
-    <!-- Toolbar выбора -->
     <div class="sel-bar">
       <div class="sel-info"><b id="sel-count">0</b> выбрано</div>
       <button class="btn-sm btn-sel-all" id="btn-sel-all">Выбрать все</button>
       <button class="btn-sm btn-dl-sel" id="btn-dl-sel">⬇ Скачать выбранные</button>
     </div>
-
     <div class="clips-grid" id="clips-grid"></div>
-
-    <div class="ttl-notice">
-      ⏳ Клипы хранятся <b>2 часа</b>, затем автоматически удаляются с сервера.
-      Успей скачать всё нужное!
-    </div>
-
-    <button class="btn-new" id="btn-new">
-      + Обработать новое видео
-    </button>
+    <div class="ttl-notice">⏳ Клипы хранятся <b>2 часа</b>, затем автоматически удаляются с сервера.</div>
+    <button class="btn-new" id="btn-new">+ Обработать новое видео</button>
   </div>
 
 </main>
 
-<footer>ViralCut · AI Viral Clip Generator · Powered by Llama-70B & faster-whisper</footer>
+<footer>ViralCut · AI Viral Clip Generator · Powered by Llama-70B & Groq Whisper</footer>
 <div id="toast"></div>
 
 <script>
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  STATE
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 let currentJobId  = localStorage.getItem('vc_job_id') || '';
 let currentClips  = [];
 let selectedClips = new Set();
 let ttlTimer      = null;
-let es            = null;   // EventSource
+let es            = null;
 
-// Если есть незавершённая задача — восстанавливаем
 window.addEventListener('DOMContentLoaded', () => {
   if (currentJobId) checkExistingJob();
 });
@@ -415,19 +297,15 @@ async function checkExistingJob() {
     const r = await fetch(`/jobs/${currentJobId}/status`);
     if (!r.ok) { clearJobState(); return; }
     const d = await r.json();
-    if (d.status === 'done') {
-      beginTracking(currentJobId, false);
-    } else if (d.status === 'running' || d.status === 'pending') {
-      beginTracking(currentJobId, true);
-    } else {
-      clearJobState();
-    }
+    if (d.status === 'done')                         beginTracking(currentJobId, false);
+    else if (d.status === 'running' || d.status === 'pending') beginTracking(currentJobId, true);
+    else clearJobState();
   } catch { clearJobState(); }
 }
 
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  TABS
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 document.querySelectorAll('.tab').forEach(t => {
   t.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
@@ -437,9 +315,9 @@ document.querySelectorAll('.tab').forEach(t => {
   });
 });
 
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  DROPZONE
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 const dz = document.getElementById('dz');
 const fi = document.getElementById('file-inp');
 let selFile = null;
@@ -459,33 +337,29 @@ dz.addEventListener('drop', e => {
   if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
 });
 
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  SUBMIT
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 document.getElementById('btn-url').addEventListener('click', async () => {
   const url = document.getElementById('url-inp').value.trim();
   if (!url) { toast('Введи YouTube URL'); return; }
-
   const fd = new FormData();
-  fd.append('url',         url);
+  fd.append('url', url);
   fd.append('clips',       document.getElementById('u-clips').value);
   fd.append('min_sec',     document.getElementById('u-min').value);
   fd.append('max_sec',     document.getElementById('u-max').value);
   fd.append('prev_job_id', currentJobId);
-
   submit('/jobs/from-url', fd);
 });
 
 document.getElementById('btn-file').addEventListener('click', async () => {
   if (!selFile) { toast('Выбери файл'); return; }
-
   const fd = new FormData();
-  fd.append('video',       selFile);
+  fd.append('video', selFile);
   fd.append('clips',       document.getElementById('f-clips').value);
   fd.append('min_sec',     document.getElementById('f-min').value);
   fd.append('max_sec',     document.getElementById('f-max').value);
   fd.append('prev_job_id', currentJobId);
-
   submit('/jobs/from-file', fd);
 });
 
@@ -496,25 +370,20 @@ async function submit(endpoint, fd) {
     if (!r.ok) throw new Error(d.detail || 'Ошибка сервера');
     saveJobId(d.job_id);
     beginTracking(d.job_id, true);
-  } catch(e) {
-    toast('❌ ' + e.message);
-  }
+  } catch(e) { toast('❌ ' + e.message); }
 }
 
-// ════════════════════════════════════════════════════
-//  PROGRESS TRACKING
-// ════════════════════════════════════════════════════
-
-// Маппинг step → (индекс шага 0-3, текст заголовка, текст описания)
+// ════════════════════════════════════════════════
+//  PROGRESS
+// ════════════════════════════════════════════════
 const STEP_MAP = {
-  download:   [0, 'Скачиваю видео...',       'Загружаю видео с YouTube'],
-  audio:      [1, 'Извлекаю аудио...',       'Подготовка к транскрипции'],
-  transcribe: [1, 'Транскрибирую речь...',   'faster-whisper распознаёт слова'],
+  download:   [0, 'Скачиваю видео...',        'Загружаю видео с YouTube'],
+  audio:      [1, 'Извлекаю аудио...',        'Подготовка к транскрипции'],
+  transcribe: [1, 'Транскрибирую речь...',    'Groq Whisper распознаёт слова'],
   analyze:    [2, 'ИИ анализирует видео...',  'Llama-70B ищет вирусные моменты'],
-  render:     [3, 'Рендерю клипы...',         'ffmpeg кодирует видео с субтитрами'],
-  done:       [3, 'Готово!',                  ''],
+  render:     [3, 'Рендерю клипы...',          'ffmpeg кодирует видео'],
+  done:       [3, 'Готово!',                   ''],
 };
-
 const STEP_IDS = ['s-download','s-transcribe','s-analyze','s-render'];
 const CONN_IDS = ['c1','c2','c3'];
 
@@ -523,95 +392,59 @@ function beginTracking(jobId, isNew) {
   currentClips  = [];
   selectedClips = new Set();
 
-  // Показываем прогресс, скрываем форму и результаты
   document.getElementById('form-card').style.display = isNew ? 'none' : 'block';
   document.getElementById('prog').style.display      = isNew ? 'block' : 'none';
   document.getElementById('results').style.display   = 'none';
   document.getElementById('err-box').style.display   = 'none';
 
-  if (isNew) {
-    resetSteps();
-    setBar(0, 'Запуск...');
-  }
+  if (isNew) { resetSteps(); setBar(0, 'Запуск...'); }
 
   if (es) es.close();
-
   es = new EventSource(`/jobs/${jobId}/events`);
   es.onmessage = (e) => {
     const evt = JSON.parse(e.data);
-
-    if (evt.type === 'ping') return;
-
-    if (evt.type === 'progress') {
-      handleProgress(evt);
-    }
-
-    if (evt.type === 'done') {
-      es.close();
-      handleDone(evt.clips || []);
-    }
-
-    if (evt.type === 'error') {
-      es.close();
-      handleError(evt.msg);
-    }
+    if (evt.type === 'ping')     return;
+    if (evt.type === 'progress') handleProgress(evt);
+    if (evt.type === 'done')     { es.close(); handleDone(evt.clips || []); }
+    if (evt.type === 'error')    { es.close(); handleError(evt.msg); }
   };
-
-  es.onerror = () => { /* браузер переподключается сам */ };
 }
 
 function handleProgress(evt) {
-  document.getElementById('prog').style.display = 'block';
+  document.getElementById('prog').style.display      = 'block';
   document.getElementById('form-card').style.display = 'none';
-
-  const info = STEP_MAP[evt.step];
-  if (!info) return;
-
+  const info = STEP_MAP[evt.step]; if (!info) return;
   const [stepIdx, title, sub] = info;
-
   document.getElementById('prog-title').textContent = title;
   if (sub) document.getElementById('prog-sub').textContent = sub;
-
-  // Обновляем шаги
   STEP_IDS.forEach((id, i) => {
-    const el = document.getElementById(id);
-    el.classList.remove('done','active');
-    if (i < stepIdx)       el.classList.add('done');
-    else if (i === stepIdx) el.classList.add('active');
+    const el = document.getElementById(id); el.classList.remove('done','active');
+    if (i < stepIdx) el.classList.add('done'); else if (i === stepIdx) el.classList.add('active');
   });
-  CONN_IDS.forEach((id, i) => {
-    const el = document.getElementById(id);
-    el.classList.toggle('done', i < stepIdx);
-  });
-
-  // Прогресс-бар
-  const pct = evt.pct != null ? evt.pct : null;
-  const baseOffset = stepIdx * 25;
-  const fill = pct != null ? baseOffset + (pct * 0.25) : baseOffset + 10;
-  const label = evt.label || document.getElementById('pbar-label').textContent;
+  CONN_IDS.forEach((id, i) => document.getElementById(id).classList.toggle('done', i < stepIdx));
+  const pct    = evt.pct != null ? evt.pct : null;
+  const base   = stepIdx * 25;
+  const fill   = pct != null ? base + pct * 0.25 : base + 10;
+  const label  = evt.label || document.getElementById('pbar-label').textContent;
   setBar(Math.min(99, fill), label);
 }
 
 function handleDone(clips) {
   if (!clips || clips.length === 0) {
-    handleError('Клипы не были созданы. Возможно, YouTube заблокировал скачивание — попробуй загрузить видео файлом через вкладку «Файл».');
+    handleError('Клипы не были созданы.\n\nВозможно, YouTube заблокировал скачивание — попробуй загрузить видео файлом через вкладку «📂 Файл».');
     return;
   }
-
   STEP_IDS.forEach(id => document.getElementById(id).classList.add('done'));
   CONN_IDS.forEach(id => document.getElementById(id).classList.add('done'));
   setBar(100, 'Всё готово!');
-
   document.getElementById('prog-title').textContent = '✅ Клипы готовы!';
   document.getElementById('prog-sub').textContent   = `Нарезано ${clips.length} клипов`;
-
   setTimeout(() => {
     document.getElementById('prog').style.display      = 'none';
     document.getElementById('form-card').style.display = 'none';
     showResults(clips);
     startTTLTimer(2 * 3600);
   }, 1200);
-
   toast(`✅ Готово! ${clips.length} клипов нарезано`);
 }
 
@@ -619,84 +452,134 @@ function handleError(msg) {
   document.getElementById('prog').style.display      = 'none';
   document.getElementById('results').style.display   = 'none';
   document.getElementById('form-card').style.display = 'block';
-
-  // Красивое сообщение для YouTube блокировки
-  let displayMsg = msg;
-  if (msg && (msg.includes('Sign in') || msg.includes('bot') || msg.includes('заблокировал'))) {
-    displayMsg = '⛔ YouTube заблокировал скачивание с сервера.\n\n'
-      + 'Решение: скачай видео на свой компьютер через yt-dlp или 4K Video Downloader, '
-      + 'затем загрузи файл через вкладку «📂 Файл».';
+  let displayMsg = msg || 'Неизвестная ошибка';
+  if (displayMsg.includes('Sign in') || displayMsg.includes('bot') || displayMsg.includes('заблокировал')) {
+    displayMsg = '⛔ YouTube заблокировал скачивание с сервера.\n\nРешение: скачай видео на компьютер (например через cobalt.tools), затем загрузи файл через вкладку «📂 Файл».';
   }
-
   document.getElementById('err-box').style.display = 'block';
-  document.getElementById('err-msg').style.whiteSpace = 'pre-line';
-  document.getElementById('err-msg').textContent = displayMsg;
+  document.getElementById('err-msg').textContent   = displayMsg;
   toast('❌ Ошибка при обработке');
   clearJobState();
 }
 
 function resetSteps() {
-  STEP_IDS.forEach(id => {
-    const el = document.getElementById(id);
-    el.classList.remove('done','active');
-  });
+  STEP_IDS.forEach(id => { const el=document.getElementById(id); el.classList.remove('done','active'); });
   CONN_IDS.forEach(id => document.getElementById(id).classList.remove('done'));
 }
-
 function setBar(pct, label) {
-  document.getElementById('pfill').style.width = pct + '%';
-  document.getElementById('pbar-pct').textContent = Math.round(pct) + '%';
+  document.getElementById('pfill').style.width      = pct + '%';
+  document.getElementById('pbar-pct').textContent   = Math.round(pct) + '%';
   if (label) document.getElementById('pbar-label').textContent = label;
 }
 
-// ════════════════════════════════════════════════════
-//  RESULTS & SELECTION
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
+//  RESULTS + VIDEO PREVIEW
+// ════════════════════════════════════════════════
 function showResults(clips) {
   currentClips  = clips;
   selectedClips = new Set();
-
   document.getElementById('results').style.display = 'block';
-  document.getElementById('res-title').textContent =
-    `Готовые клипы (${clips.length})`;
+  document.getElementById('res-title').textContent = `Готовые клипы (${clips.length})`;
 
   const grid = document.getElementById('clips-grid');
   grid.innerHTML = '';
 
   clips.forEach((clip, idx) => {
+    const num  = String(idx + 1).padStart(2, '0');
     const raw  = clip.name.replace('clip_','').replace('.mp4','').replace(/_/g,' ');
-    const name = raw.replace(/^\d+\s*/,'');
-    const num  = String(idx+1).padStart(2,'0');
+    const name = raw.replace(/^\d+\s*/,'') || clip.name;
 
     const card = document.createElement('div');
-    card.className = 'clip-card';
+    card.className  = 'clip-card';
     card.dataset.idx = idx;
+
     card.innerHTML = `
-      <div class="clip-check">✓</div>
-      <div class="clip-thumb">
-        <span>🎬</span>
+      <div class="clip-check" title="Выбрать">✓</div>
+      <div class="clip-video-wrap">
+        <video
+          src="${clip.url}"
+          preload="metadata"
+          playsinline
+          loop
+          muted
+          title="${name}"
+        ></video>
+        <div class="clip-play-btn">
+          <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="30" cy="30" r="29" fill="rgba(0,0,0,0.55)" stroke="rgba(255,255,255,0.3)" stroke-width="1.5"/>
+            <polygon points="24,18 44,30 24,42" fill="white"/>
+          </svg>
+        </div>
         <div class="clip-num">#${num}</div>
       </div>
       <div class="clip-info">
         <div class="clip-name">${name}</div>
-        <div class="clip-meta">${clip.size ? clip.size + ' МБ' : ''}</div>
+        <div class="clip-actions">
+          <button class="btn-clip btn-clip-dl" data-idx="${idx}">⬇ Скачать</button>
+          <button class="btn-clip btn-clip-sel" data-idx="${idx}">☐ Выбрать</button>
+        </div>
       </div>`;
 
-    card.addEventListener('click', () => toggleSelect(idx, card));
+    // Video click → play/pause
+    const video = card.querySelector('video');
+    const playBtn = card.querySelector('.clip-play-btn');
+
+    card.querySelector('.clip-video-wrap').addEventListener('click', (e) => {
+      if (e.target.closest('.clip-check')) return;
+      if (video.paused) {
+        // Pause all other videos
+        document.querySelectorAll('.clip-card video').forEach(v => {
+          if (v !== video) { v.pause(); v.closest('.clip-card').classList.remove('playing'); }
+        });
+        video.muted = false;
+        video.play();
+        card.classList.add('playing');
+      } else {
+        video.pause();
+        card.classList.remove('playing');
+      }
+    });
+
+    video.addEventListener('ended', () => card.classList.remove('playing'));
+
+    // Checkbox click
+    card.querySelector('.clip-check').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSelect(idx, card);
+    });
+
+    // Download button
+    card.querySelector('.btn-clip-dl').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const a = document.createElement('a');
+      a.href = clip.url; a.download = clip.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      toast(`⬇ Скачиваю ${clip.name}`);
+    });
+
+    // Select button
+    card.querySelector('.btn-clip-sel').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSelect(idx, card);
+    });
+
     grid.appendChild(card);
   });
 
   updateSelUI();
-  document.getElementById('results').scrollIntoView({behavior:'smooth',block:'nearest'});
+  document.getElementById('results').scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
 function toggleSelect(idx, card) {
+  const btn = card.querySelector('.btn-clip-sel');
   if (selectedClips.has(idx)) {
     selectedClips.delete(idx);
     card.classList.remove('selected');
+    if (btn) btn.textContent = '☐ Выбрать';
   } else {
     selectedClips.add(idx);
     card.classList.add('selected');
+    if (btn) btn.textContent = '☑ Выбрано';
   }
   updateSelUI();
 }
@@ -712,10 +595,13 @@ document.getElementById('btn-sel-all').addEventListener('click', () => {
   const all = selectedClips.size === currentClips.length;
   selectedClips.clear();
   document.querySelectorAll('.clip-card').forEach((card, i) => {
+    const btn = card.querySelector('.btn-clip-sel');
     card.classList.remove('selected');
     if (!all) {
-      selectedClips.add(i);
-      card.classList.add('selected');
+      selectedClips.add(i); card.classList.add('selected');
+      if (btn) btn.textContent = '☑ Выбрано';
+    } else {
+      if (btn) btn.textContent = '☐ Выбрать';
     }
   });
   updateSelUI();
@@ -724,21 +610,22 @@ document.getElementById('btn-sel-all').addEventListener('click', () => {
 document.getElementById('btn-dl-sel').addEventListener('click', () => {
   if (!selectedClips.size) return;
   [...selectedClips].sort().forEach((idx, i) => {
-    const clip = currentClips[idx];
     setTimeout(() => {
+      const clip = currentClips[idx];
       const a = document.createElement('a');
       a.href = clip.url; a.download = clip.name;
       document.body.appendChild(a); a.click(); a.remove();
-    }, i * 350);
+    }, i * 400);
   });
   toast(`⬇ Скачиваю ${selectedClips.size} клипов...`);
 });
 
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  NEW VIDEO
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 document.getElementById('btn-new').addEventListener('click', () => {
-  // Клипы удаляются на сервере через prev_job_id при следующем запросе
+  // Stop all videos
+  document.querySelectorAll('.clip-card video').forEach(v => v.pause());
   document.getElementById('results').style.display   = 'none';
   document.getElementById('form-card').style.display = 'block';
   document.getElementById('err-box').style.display   = 'none';
@@ -748,9 +635,9 @@ document.getElementById('btn-new').addEventListener('click', () => {
   toast('Введи новый URL или выбери файл');
 });
 
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  TTL TIMER
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 function startTTLTimer(seconds) {
   let rem = seconds;
   const badge = document.getElementById('ttl-badge');
@@ -759,44 +646,28 @@ function startTTLTimer(seconds) {
   ttlTimer = setInterval(() => {
     rem--;
     if (rem <= 0) {
-      stopTTLTimer();
-      badge.style.display = 'none';
+      stopTTLTimer(); badge.style.display = 'none';
       document.getElementById('results').style.display   = 'none';
       document.getElementById('form-card').style.display = 'block';
       toast('⏱ Клипы удалены с сервера (2 часа истекли)');
-      clearJobState();
-      return;
+      clearJobState(); return;
     }
-    const h = Math.floor(rem/3600);
-    const m = Math.floor((rem%3600)/60);
-    const s = rem%60;
+    const h=Math.floor(rem/3600), m=Math.floor((rem%3600)/60), s=rem%60;
     document.getElementById('ttl-counter').textContent =
       `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
   }, 1000);
 }
+function stopTTLTimer() { if (ttlTimer) { clearInterval(ttlTimer); ttlTimer=null; } }
 
-function stopTTLTimer() {
-  if (ttlTimer) { clearInterval(ttlTimer); ttlTimer = null; }
-}
-
-// ════════════════════════════════════════════════════
+// ════════════════════════════════════════════════
 //  HELPERS
-// ════════════════════════════════════════════════════
-function saveJobId(id) {
-  currentJobId = id;
-  localStorage.setItem('vc_job_id', id);
-}
-function clearJobState() {
-  currentJobId = '';
-  localStorage.removeItem('vc_job_id');
-}
-
+// ════════════════════════════════════════════════
+function saveJobId(id) { currentJobId=id; localStorage.setItem('vc_job_id',id); }
+function clearJobState() { currentJobId=''; localStorage.removeItem('vc_job_id'); }
 function toast(msg, dur=3500) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(t._t);
-  t._t = setTimeout(() => t.classList.remove('show'), dur);
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), dur);
 }
 </script>
 </body>
