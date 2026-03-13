@@ -16,10 +16,16 @@ sys.path.insert(0, str(WEB_DIR))
 
 from database import init_db, create_job, update_job, append_job_log, get_job, get_expired_jobs
 
-UPLOADS = WEB_DIR / "uploads"
-OUTPUTS = WEB_DIR / "outputs"
-STATIC  = WEB_DIR / "static"
-for d in (UPLOADS, OUTPUTS): d.mkdir(exist_ok=True)
+# Используем Railway Volume (/data) если доступен — там 5 ГБ постоянного места
+_DATA = Path("/data") if Path("/data").exists() and os.access("/data", os.W_OK) else WEB_DIR
+
+UPLOADS = _DATA / "uploads"
+OUTPUTS = _DATA / "outputs"
+STATIC  = WEB_DIR / "static"   # static всегда из образа
+for d in (UPLOADS, OUTPUTS): d.mkdir(parents=True, exist_ok=True)
+
+# Логируем куда пишем
+print(f"[ViralCut] Storage: {_DATA}  (uploads={UPLOADS}, outputs={OUTPUTS})", flush=True)
 
 app = FastAPI(title="ViralCut API", version="3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
