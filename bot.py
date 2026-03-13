@@ -258,131 +258,96 @@ def _run_ytdlp(cmd: list) -> tuple:
 def download_video(url: str) -> str:
     """
     Скачивает видео с YouTube.
-    Стратегия:
-      1) Без cookies
-      2) Cookies из Chrome → Edge → Firefox → Opera → Brave
-      3) Если всё упало — предлагает ввести другой URL или выбрать файл
+    На сервере: при неудаче бросает RuntimeError (без input()).
+    Локально: ту же функцию вызывает _download_video_interactive.
     """
+    log(f"Скачиваю с YouTube: {url}", "⬇️")
+    os.makedirs(TEMP_DIR, exist_ok=True)
+
+    for old_f in Path(TEMP_DIR).glob("video.*"):
+        try: old_f.unlink()
+        except: pass
+
+    out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
+
+    base_args = _get_ytdlp_cmd() + [
+        "--output", out_tmpl,
+        "--no-playlist",
+        "--progress",
+        "--newline",
+        "--retries", "3",
+        "--merge-output-format", "mp4",
+    ]
+
+    FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
+    FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]
+
+    cookies_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+    has_cookies  = os.path.exists(cookies_file)
+
+    if has_cookies:
+        print(f"   🍪 cookies.txt найден")
+    else:
+        print("   ℹ️  cookies.txt не найден — используем публичные клиенты")
+
+    strategies = [
+        ("android_vr",      ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+        ("tv_embedded",     ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
+        ("android,tv",      ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
+        ("mweb",            ["--extractor-args", "youtube:player_client=mweb"], FMT_UNIVERSAL),
+    ]
+    if has_cookies:
+        strategies += [
+            ("cookies+android_vr", ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+            ("cookies+tv_embedded",["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
+            ("cookies+web",        ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"], FMT_UNIVERSAL),
+            ("cookies+mweb",       ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=mweb"], FMT_UNIVERSAL),
+            ("cookies (std)",      ["--cookies", cookies_file], FMT_UNIVERSAL),
+        ]
+
+    last_err = ""
+    for i, (label, extra, fmt) in enumerate(strategies, 1):
+        print(f"\n   Попытка {i}/{len(strategies)}: {label}...")
+        ok, err = _run_ytdlp(base_args + fmt + extra + [url])
+        if ok:
+            print_done(f"Видео скачано ({label})")
+            return _find_video_file()
+        if err:
+            last_err = err
+            print(f"\n   ⚠️  {err}")
+
+    raise RuntimeError(
+        f"YouTube заблокировал скачивание с этого сервера. "
+        f"Загрузи видео файлом через вкладку Файл. "
+        f"Причина: {last_err}"
+    )
+
+
+def _download_video_interactive(url: str) -> str:
+    """Локальный интерактивный режим с меню при ошибке."""
     while True:
-        log(f"Скачиваю с YouTube: {url}", "⬇️")
-        os.makedirs(TEMP_DIR, exist_ok=True)
-
-        for old in Path(TEMP_DIR).glob("video.*"):
-            try: old.unlink()
-            except: pass
-
-        out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
-
-        # Базовые аргументы без --format (каждая стратегия задаёт свой)
-        base_args = _get_ytdlp_cmd() + [
-            "--output", out_tmpl,
-            "--no-playlist",
-            "--progress",
-            "--newline",
-            "--retries", "3",
-            "--merge-output-format", "mp4",
-        ]
-
-        # Форматы: android_vr отдаёт только mp4/m4a, веб-клиент — широкий выбор
-        FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
-        FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]  # android_vr не имеет раздельных потоков
-
-        cookies_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
-        has_cookies  = os.path.exists(cookies_file)
-
-        # (описание, доп. флаги, формат)
-        strategies = [
-            ("android_vr (без кук)",
-             ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-            ("tv_embedded (без кук)",
-             ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
-            ("android+tv (без кук)",
-             ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
-        ]
-        if has_cookies:
-            strategies += [
-                ("cookies.txt + android_vr",
-                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-                ("cookies.txt + tv_embedded",
-                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
-                ("cookies.txt + web",
-                 ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"], FMT_UNIVERSAL),
-                ("cookies.txt (стандарт)",
-                 ["--cookies", cookies_file], FMT_UNIVERSAL),
-            ]
-        else:
-            print("\n   (cookies.txt не найден — используем только публичные клиенты)")
-
-        last_err = ""
-        for i, (label, extra, fmt) in enumerate(strategies, 1):
-            print(f"\n   Попытка {i}: {label}...")
-            ok, err = _run_ytdlp(base_args + fmt + extra + [url])
-            if ok:
-                print_done(f"Видео скачано ({label})")
-                return _find_video_file()
-            if err:
-                last_err = err
-                print(f"\n   ⚠️  {err}")
-
-        browsers = ["edge", "chrome", "firefox", "opera", "brave"]
-        print(f"\n   Попытка {len(strategies)+1}: куки из браузеров...")
-        for browser in browsers:
-            print(f"   🍪 {browser}...", end=" ", flush=True)
-            cmd = base_args + FMT_ANDROID + [
-                "--cookies-from-browser", browser,
-                "--extractor-args", "youtube:player_client=android_vr",
-                url
-            ]
-            ok, err = _run_ytdlp(cmd)
-            if ok:
-                print()
-                print_done(f"Видео скачано (куки из {browser})")
-                return _find_video_file()
-            print("❌")
-            if err:
-                last_err = err
-
-        # ── Все попытки упали ──
-        print()
-        print("━"*56)
-        print("❌  Не удалось скачать видео.")
-        if last_err:
-            print(f"   Причина: {last_err}")
-        print()
-        print("   Самое надёжное решение — создать cookies.txt:")
-        print("   1. Установи расширение для Chrome/Edge:")
-        print("      'Get cookies.txt LOCALLY'")
-        print("      https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc")
-        print("   2. Открой youtube.com, войди в аккаунт")
-        print("   3. Нажми на расширение → Export → сохрани как cookies.txt")
-        print("   4. Положи cookies.txt в папку с ботом рядом с bot.py")
-        print("   5. Запусти бот снова")
-        print()
-        print("   Или выбери другой вариант:")
-        print("   [1] Ввести другую ссылку YouTube")
-        print("   [2] Указать файл на компьютере (mp4/mkv)")
-        print("   [3] Выйти")
-        print()
-
-        choice = input("   Выбор (1/2/3): ").strip()
-
-        if choice == "1":
-            url = input("   Новая ссылка: ").strip()
-            if not url:
-                print("   Ссылка не введена, выход.")
+        try:
+            return download_video(url)
+        except RuntimeError as e:
+            print(f"\n❌  {e}\n")
+            print("   [1] Другая ссылка YouTube")
+            print("   [2] Файл на компьютере")
+            print("   [3] Выйти\n")
+            try:
+                choice = input("   Выбор (1/2/3): ").strip()
+            except EOFError:
                 sys.exit(1)
-            # Продолжаем цикл с новым URL
-            continue
-
-        elif choice == "2":
-            file_path = input("   Путь к файлу: ").strip().strip('"')
-            if not file_path:
-                print("   Путь не введён, выход.")
-                sys.exit(1)
-            return use_local_file(file_path)
-
-        else:
-            sys.exit(0)
+            if choice == "1":
+                try: url = input("   Новая ссылка: ").strip()
+                except EOFError: sys.exit(1)
+                if not url: sys.exit(1)
+            elif choice == "2":
+                try: fp = input("   Путь к файлу: ").strip().strip('"')
+                except EOFError: sys.exit(1)
+                if not fp: sys.exit(1)
+                return use_local_file(fp)
+            else:
+                sys.exit(0)
 
 
 def _find_video_file() -> str:
@@ -1321,6 +1286,7 @@ def main():
     parser.add_argument("--min-sec", type=int, default=MIN_CLIP_SEC, help=f"Мин. длина сек (def {MIN_CLIP_SEC})")
     parser.add_argument("--max-sec", type=int, default=MAX_CLIP_SEC, help=f"Макс. длина сек (def {MAX_CLIP_SEC})")
     parser.add_argument("--output",  default=OUTPUT_DIR,             help="Папка вывода")
+    parser.add_argument("--server",  action="store_true",            help="Серверный режим — без интерактивных меню")
 
     args = parser.parse_args()
 
@@ -1328,6 +1294,9 @@ def main():
     MIN_CLIP_SEC = args.min_sec
     MAX_CLIP_SEC = args.max_sec
     OUTPUT_DIR   = args.output
+
+    # Серверный режим: stdin не tty (subprocess) или флаг --server
+    server_mode = getattr(args, "server", False) or not sys.stdin.isatty()
 
     if not os.environ.get("GROQ_API_KEY"):
         print("\n❌ Нет GROQ_API_KEY!")
@@ -1347,6 +1316,9 @@ def main():
     first_file = args.file
 
     if not first_url and not first_file:
+        if server_mode:
+            print("\n❌ Нет источника видео (URL или --file)")
+            sys.exit(1)
         # Запущен без аргументов — спрашиваем
         result = _ask_next_video()
         if result is None:
@@ -1390,6 +1362,8 @@ def main():
             import traceback; traceback.print_exc()
 
         # ── Меню следующего видео ──
+        if server_mode:
+            break  # на сервере каждая задача — отдельный запуск
         result = _ask_next_video()
         if result is None:
             print("\n  До свидания! 👋\n")
