@@ -593,7 +593,11 @@ function handleProgress(evt) {
 }
 
 function handleDone(clips) {
-  // Все шаги — done
+  if (!clips || clips.length === 0) {
+    handleError('Клипы не были созданы. Возможно, YouTube заблокировал скачивание — попробуй загрузить видео файлом через вкладку «Файл».');
+    return;
+  }
+
   STEP_IDS.forEach(id => document.getElementById(id).classList.add('done'));
   CONN_IDS.forEach(id => document.getElementById(id).classList.add('done'));
   setBar(100, 'Всё готово!');
@@ -602,7 +606,7 @@ function handleDone(clips) {
   document.getElementById('prog-sub').textContent   = `Нарезано ${clips.length} клипов`;
 
   setTimeout(() => {
-    document.getElementById('prog').style.display    = 'none';
+    document.getElementById('prog').style.display      = 'none';
     document.getElementById('form-card').style.display = 'none';
     showResults(clips);
     startTTLTimer(2 * 3600);
@@ -613,9 +617,20 @@ function handleDone(clips) {
 
 function handleError(msg) {
   document.getElementById('prog').style.display      = 'none';
+  document.getElementById('results').style.display   = 'none';
   document.getElementById('form-card').style.display = 'block';
-  document.getElementById('err-box').style.display   = 'block';
-  document.getElementById('err-msg').textContent     = msg;
+
+  // Красивое сообщение для YouTube блокировки
+  let displayMsg = msg;
+  if (msg && (msg.includes('Sign in') || msg.includes('bot') || msg.includes('заблокировал'))) {
+    displayMsg = '⛔ YouTube заблокировал скачивание с сервера.\n\n'
+      + 'Решение: скачай видео на свой компьютер через yt-dlp или 4K Video Downloader, '
+      + 'затем загрузи файл через вкладку «📂 Файл».';
+  }
+
+  document.getElementById('err-box').style.display = 'block';
+  document.getElementById('err-msg').style.whiteSpace = 'pre-line';
+  document.getElementById('err-msg').textContent = displayMsg;
   toast('❌ Ошибка при обработке');
   clearJobState();
 }
