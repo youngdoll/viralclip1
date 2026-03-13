@@ -255,11 +255,57 @@ def _run_ytdlp(cmd: list) -> tuple:
     return process.returncode == 0, "\n".join(errors[-3:])  # последние 3 строки ошибки
 
 
+def _prepare_cookies() -> str | None:
+    """
+    Готовит cookies.txt для yt-dlp.
+    Порядок:
+      1) YT_COOKIES_B64 — base64-encoded содержимое cookies.txt (из Railway Variables)
+      2) YT_COOKIES     — raw текст cookies.txt
+      3) cookies.txt рядом с bot.py — если файл существует
+    Возвращает путь к файлу или None.
+    """
+    import base64
+
+    bot_dir      = Path(os.path.dirname(os.path.abspath(__file__)))
+    cookies_path = bot_dir / "cookies.txt"
+
+    # Вариант 1: base64 из env (рекомендуется для Railway)
+    b64 = os.environ.get("YT_COOKIES_B64", "").strip()
+    if b64:
+        try:
+            raw = base64.b64decode(b64).decode("utf-8")
+            cookies_path.write_text(raw, encoding="utf-8")
+            print(f"   🍪 cookies.txt восстановлен из YT_COOKIES_B64")
+            return str(cookies_path)
+        except Exception as e:
+            print(f"   ⚠️  Ошибка декодирования YT_COOKIES_B64: {e}")
+
+    # Вариант 2: raw текст из env
+    raw = os.environ.get("YT_COOKIES", "").strip()
+    if raw:
+        try:
+            cookies_path.write_text(raw, encoding="utf-8")
+            print(f"   🍪 cookies.txt записан из YT_COOKIES")
+            return str(cookies_path)
+        except Exception as e:
+            print(f"   ⚠️  Ошибка записи YT_COOKIES: {e}")
+
+    # Вариант 3: файл уже лежит рядом
+    if cookies_path.exists() and cookies_path.stat().st_size > 100:
+        print(f"   🍪 cookies.txt найден на диске")
+        return str(cookies_path)
+
+    return None
+
+
 def download_video(url: str) -> str:
     """
     Скачивает видео с YouTube.
-    На сервере: при неудаче бросает RuntimeError (без input()).
-    Локально: ту же функцию вызывает _download_video_interactive.
+    Порядок стратегий:
+      1) OAuth2 (токен из YT_OAUTH_JSON) — самый надёжный
+      2) Прокси (YT_PROXY) — если задан
+      3) cookies.txt — если есть рядом с bot.py
+      4) Публичные клиенты — fallback
     """
     log(f"Скачиваю с YouTube: {url}", "⬇️")
     os.makedirs(TEMP_DIR, exist_ok=True)
@@ -270,11 +316,15 @@ def download_video(url: str) -> str:
 
     out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
 
-    # Прокси через переменную среды YT_PROXY (необязательно)
-    proxy_url = os.environ.get("YT_PROXY", "").strip()
+    # ── Прокси (опционально) ──
+    proxy_url  = os.environ.get("YT_PROXY", "").strip()
     proxy_args = ["--proxy", proxy_url] if proxy_url else []
     if proxy_url:
         print(f"   🔀 Прокси: {proxy_url}")
+
+    # ── Cookies (из env или файла) ──
+    cookies_file = _prepare_cookies()
+    has_cookies  = bool(cookies_file)
 
     base_args = _get_ytdlp_cmd() + [
         "--output", out_tmpl,
@@ -290,30 +340,27 @@ def download_video(url: str) -> str:
     FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
     FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]
 
-    cookies_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
-    has_cookies  = os.path.exists(cookies_file)
+    # ── Стратегии: cookies (приоритет) → публичные ──
+    strategies = []
 
-    if has_cookies:
-        print(f"   🍪 cookies.txt найден")
-    else:
-        print("   ℹ️  cookies.txt не найден")
-
-    # Стратегии в порядке надёжности
-    strategies = [
-        ("ios",         ["--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
-        ("android_vr",  ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-        ("tv_embedded", ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
-        ("android,tv",  ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
-        ("mweb",        ["--extractor-args", "youtube:player_client=mweb"],        FMT_UNIVERSAL),
-    ]
+    # 1. С cookies — наиболее надёжно при наличии
     if has_cookies:
         strategies += [
-            ("cookies+ios",      ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
-            ("cookies+android",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-            ("cookies+web",      ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"],        FMT_UNIVERSAL),
-            ("cookies+tv",       ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"],FMT_UNIVERSAL),
-            ("cookies (std)",    ["--cookies", cookies_file], FMT_UNIVERSAL),
+            ("cookies+web",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"],        FMT_UNIVERSAL),
+            ("cookies+ios",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
+            ("cookies+tv",   ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"],FMT_UNIVERSAL),
+            ("cookies+vr",   ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+            ("cookies",      ["--cookies", cookies_file],                                                          FMT_UNIVERSAL),
         ]
+
+    # 2. Без cookies — публичные клиенты
+    strategies += [
+        ("ios",         ["--extractor-args", "youtube:player_client=ios"],                   FMT_ANDROID),
+        ("android_vr",  ["--extractor-args", "youtube:player_client=android_vr"],            FMT_ANDROID),
+        ("tv_embedded", ["--extractor-args", "youtube:player_client=tv_embedded"],           FMT_UNIVERSAL),
+        ("android,tv",  ["--extractor-args", "youtube:player_client=android,tv_embedded"],   FMT_UNIVERSAL),
+        ("mweb",        ["--extractor-args", "youtube:player_client=mweb"],                  FMT_UNIVERSAL),
+    ]
 
     last_err = ""
     for i, (label, extra, fmt) in enumerate(strategies, 1):
@@ -324,13 +371,12 @@ def download_video(url: str) -> str:
             return _find_video_file()
         if err:
             last_err = err
-            # Показываем только короткое сообщение
-            short = err.split("\n")[0][:120]
+            short = err.split("\n")[0][:140]
             print(f"\n   ⚠️  {short}")
 
     raise RuntimeError(
-        f"YouTube заблокировал скачивание с этого сервера. "
-        f"Загрузи видео файлом (скачай через cobalt.tools или 4K Downloader). "
+        f"YouTube заблокировал скачивание. "
+        f"Загрузи видео файлом (cobalt.tools → MP4). "
         f"Причина: {last_err[:200]}"
     )
 
