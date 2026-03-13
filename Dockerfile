@@ -8,6 +8,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py ./
+COPY cookies.txt ./
 COPY web/ ./web/
 
 RUN mkdir -p web/uploads web/outputs web/static
