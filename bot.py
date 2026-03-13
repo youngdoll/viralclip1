@@ -1107,21 +1107,15 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
     ass_escaped = _esc_ass(ass_p)
 
     def _run_ffmpeg(vf_filter: str) -> tuple[int, list[str]]:
-        """Запускает ffmpeg с заданным vf фильтром. Возвращает (returncode, stderr_lines)."""
         cmd = [
             "ffmpeg", "-y",
-            "-ss", str(start),
-            "-t",  str(dur),
+            "-ss", str(start), "-t", str(dur),
             "-i",  video_path,
             "-vf", vf_filter,
-            "-c:v",    "libx264",
-            "-preset", "fast",
-            "-crf",    "22",
-            "-c:a",    "aac",
-            "-b:a",    "192k",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+            "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart",
-            "-progress", "pipe:1",
-            "-nostats",
+            "-progress", "pipe:1", "-nostats",
             out_p
         ]
         errs = []
@@ -1143,26 +1137,30 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
         proc.wait(); t.join(timeout=2)
         return proc.returncode, errs
 
-    # Попытка 1: с субтитрами ASS
-    print(f"   $ ffmpeg  [crop → scale → subtitles → encode]\n")
-    vf_with_subs = (
-        "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,"
-        "scale=1080:1920:flags=lanczos,"
-        f"ass={ass_escaped}"
-    )
-    rc, stderr_lines = _run_ffmpeg(vf_with_subs)
+    def _real_error(lines: list[str]) -> str:
+        """Извлекает реальные строки ошибок из stderr ffmpeg."""
+        bad = [l for l in lines if any(w in l for w in
+               ("Error", "error", "Invalid", "No such", "failed", "Cannot", "Unable", "Unknown filter"))]
+        return "\n".join(bad[-6:]) if bad else "\n".join(lines[-8:])
 
-    # Попытка 2: без субтитров (fallback если ASS упал)
+    # Безопасный фильтр: scale-with-crop не зависит от SAR
+    # scale до покрытия 1080x1920, потом crop ровно по центру
+    SAFE_SCALE = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920"
+
+    # Попытка 1: с субтитрами
+    print(f"   $ ffmpeg  [scale/crop → subtitles → encode]\n")
+    rc, errs = _run_ffmpeg(f"{SAFE_SCALE},ass={ass_escaped}")
+
+    # Попытка 2: без субтитров (если ASS упал или файл пустой)
     if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
-        err_tail = "\n".join(stderr_lines[-8:])
-        print(f"\n   ⚠️  ASS субтитры упали, рендерю без субтитров...\n   Причина: {err_tail[-200:]}\n")
-        vf_no_subs = "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=1080:1920:flags=lanczos"
-        rc, stderr_lines = _run_ffmpeg(vf_no_subs)
+        real_err = _real_error(errs)
+        print(f"\n   ⚠️  Субтитры упали → рендерю без субтитров\n   Причина: {real_err[:200]}\n")
+        rc, errs = _run_ffmpeg(SAFE_SCALE)
 
     if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
-        err_tail = "\n".join(stderr_lines[-15:])
-        print(f"\n❌ FFmpeg ошибка на клипе {idx}:\n{err_tail}")
-        raise RuntimeError(f"FFmpeg failed on clip {idx}: {err_tail[-300:]}")
+        real_err = _real_error(errs)
+        print(f"\n❌ FFmpeg ошибка на клипе {idx}:\n{real_err}")
+        raise RuntimeError(f"FFmpeg failed clip {idx}: {real_err[-300:]}")
 
     print_done(f"clip_{idx:02d} готов")
     log(f"💾 {out_p}", "✅")
