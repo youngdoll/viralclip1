@@ -365,12 +365,71 @@ document.getElementById('btn-file').addEventListener('click', async () => {
 
 async function submit(endpoint, fd) {
   try {
+    // Для загрузки файла — показываем прогресс через XHR
+    const isFile = endpoint.includes('from-file');
+    if (isFile) {
+      await submitWithProgress(endpoint, fd);
+      return;
+    }
     const r = await fetch(endpoint, { method: 'POST', body: fd });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || 'Ошибка сервера');
     saveJobId(d.job_id);
     beginTracking(d.job_id, true);
   } catch(e) { toast('❌ ' + e.message); }
+}
+
+function submitWithProgress(endpoint, fd) {
+  return new Promise((resolve, reject) => {
+    // Показываем прогресс-бар загрузки
+    document.getElementById('form-card').style.display = 'none';
+    document.getElementById('err-box').style.display   = 'none';
+    document.getElementById('prog').style.display      = 'block';
+    resetSteps();
+    document.getElementById('prog-title').textContent = 'Загружаю файл на сервер...';
+    document.getElementById('prog-sub').textContent   = 'Это может занять несколько минут';
+    setBar(0, 'Подготовка...');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', endpoint);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const pct = Math.round(e.loaded / e.total * 100);
+        const mb  = (e.loaded / 1048576).toFixed(1);
+        const tot = (e.total  / 1048576).toFixed(1);
+        setBar(pct * 0.25, `Загрузка: ${mb} / ${tot} МБ`);
+        document.getElementById('s-download').classList.toggle('active', pct < 100);
+        document.getElementById('s-download').classList.toggle('done',   pct >= 100);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const d = JSON.parse(xhr.responseText);
+        saveJobId(d.job_id);
+        beginTracking(d.job_id, false); // уже показали прогресс
+        resolve();
+      } else {
+        document.getElementById('prog').style.display      = 'none';
+        document.getElementById('form-card').style.display = 'block';
+        try {
+          const d = JSON.parse(xhr.responseText);
+          toast('❌ ' + (d.detail || 'Ошибка загрузки'));
+        } catch { toast('❌ Ошибка загрузки файла'); }
+        reject();
+      }
+    };
+
+    xhr.onerror = () => {
+      document.getElementById('prog').style.display      = 'none';
+      document.getElementById('form-card').style.display = 'block';
+      toast('❌ Ошибка сети при загрузке');
+      reject();
+    };
+
+    xhr.send(fd);
+  });
 }
 
 // ════════════════════════════════════════════════
