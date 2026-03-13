@@ -1197,30 +1197,103 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
 
     def _real_error(lines: list[str]) -> str:
         """Извлекает реальные строки ошибок из stderr ffmpeg."""
-        bad = [l for l in lines if any(w in l for w in
-               ("Error", "error", "Invalid", "No such", "failed", "Cannot", "Unable", "Unknown filter"))]
-        return "\n".join(bad[-6:]) if bad else "\n".join(lines[-8:])
+        ERROR_WORDS = (
+            "Error", "error", "Invalid", "No such", "failed", "Cannot",
+            "Unable", "Unknown filter", "No space", "disk", "write",
+            "corrupt", "muxing", "codec not", "Conversion failed",
+        )
+        bad = [l for l in lines if any(w in l for w in ERROR_WORDS)]
+        if bad:
+            return "\n".join(bad[-5:])
+        # Fallback: первые строки после "ffmpeg version" header
+        useful = [l for l in lines if l and not l.startswith("  ") and "ffmpeg version" not in l
+                  and "built with" not in l and "configuration" not in l and "lib" not in l[:6]]
+        return "\n".join(useful[-5:]) if useful else "\n".join(lines[-5:])
 
-    # Безопасный фильтр: scale-with-crop не зависит от SAR
-    # scale до покрытия 1080x1920, потом crop ровно по центру
+    def _disk_free_mb() -> float:
+        import shutil as _sh
+        s = _sh.disk_usage(OUTPUT_DIR)
+        return s.free / 1_048_576
+
+    # Проверяем место на диске перед рендером
+    free_mb = _disk_free_mb()
+    print(f"   💾 Свободно на диске: {free_mb:.0f} МБ")
+    if free_mb < 150:
+        raise RuntimeError(
+            f"Мало места на диске ({free_mb:.0f} МБ). "
+            f"Клип {idx} пропущен."
+        )
+
     SAFE_SCALE = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920"
 
+    # Выбираем CRF в зависимости от свободного места
+    crf = "26" if free_mb < 400 else "22"
+
+    def _run_ffmpeg_crf(vf_filter: str, audio_br: str = "128k") -> tuple[int, list[str]]:
+        cmd = [
+            "ffmpeg", "-y",
+            "-ss", str(start), "-t", str(dur),
+            "-i",  video_path,
+            "-vf", vf_filter,
+            "-c:v", "libx264", "-preset", "fast", "-crf", crf,
+            "-c:a", "aac", "-b:a", audio_br,
+            "-movflags", "+faststart",
+            "-progress", "pipe:1", "-nostats",
+            out_p
+        ]
+        errs = []
+        import threading as _th
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        def _re():
+            for l in proc.stderr: errs.append(l.rstrip())
+        t = _th.Thread(target=_re, daemon=True); t.start()
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("out_time_ms="):
+                try:
+                    ms = int(line.split("=")[1])
+                    cur = ms / 1_000_000
+                    progress_bar(cur, dur, f"{cur:.1f} / {dur:.1f} сек")
+                except ValueError:
+                    pass
+        proc.wait(); t.join(timeout=3)
+        return proc.returncode, errs
+
+    MIN_SIZE = max(5_000, int(dur * 200))  # минимум ~200 байт/сек
+
     # Попытка 1: с субтитрами
-    print(f"   $ ffmpeg  [scale/crop → subtitles → encode]\n")
-    rc, errs = _run_ffmpeg(f"{SAFE_SCALE},ass={ass_escaped}")
+    print(f"   $ ffmpeg  [scale/crop → subtitles → encode]  crf={crf}\n")
+    rc, errs = _run_ffmpeg_crf(f"{SAFE_SCALE},ass={ass_escaped}")
 
-    # Попытка 2: без субтитров (если ASS упал или файл пустой)
-    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
+    # Попытка 2: без субтитров
+    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < MIN_SIZE:
         real_err = _real_error(errs)
-        print(f"\n   ⚠️  Субтитры упали → рендерю без субтитров\n   Причина: {real_err[:200]}\n")
-        rc, errs = _run_ffmpeg(SAFE_SCALE)
+        if "No space" in real_err or "disk" in real_err.lower():
+            raise RuntimeError(f"Нет места на диске! Клип {idx} пропущен. Свободно: {_disk_free_mb():.0f} МБ")
+        print(f"\n   ⚠️  Субтитры упали → рендерю без субтитров\n   [{real_err[:120]}]\n")
+        if os.path.exists(out_p):
+            os.unlink(out_p)
+        rc, errs = _run_ffmpeg_crf(SAFE_SCALE)
 
-    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
+    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < MIN_SIZE:
         real_err = _real_error(errs)
-        print(f"\n❌ FFmpeg ошибка на клипе {idx}:\n{real_err}")
-        raise RuntimeError(f"FFmpeg failed clip {idx}: {real_err[-300:]}")
+        sz = os.path.getsize(out_p) if os.path.exists(out_p) else 0
+        msg = (f"Нет места на диске! Свободно: {_disk_free_mb():.0f} МБ"
+               if ("No space" in real_err or "disk" in real_err.lower())
+               else f"FFmpeg failed clip {idx} (size={sz}b rc={rc}): {real_err[-200:]}")
+        print(f"\n❌ FFmpeg ошибка на клипе {idx}: {msg}")
+        raise RuntimeError(msg)
 
-    print_done(f"clip_{idx:02d} готов")
+    # Удаляем ASS сразу — освобождаем место
+    try:
+        if os.path.exists(ass_p):
+            os.unlink(ass_p)
+    except Exception:
+        pass
+
+    sz_mb = os.path.getsize(out_p) / 1_048_576
+    print_done(f"clip_{idx:02d} готов  ({sz_mb:.1f} МБ,  диск свободен: {_disk_free_mb():.0f} МБ)")
     log(f"💾 {out_p}", "✅")
     return out_p
 
@@ -1311,25 +1384,39 @@ def _process_one(video_path: str, lang_override: str | None = None) -> None:
         print("\n⚠️  Llama не нашёл подходящих моментов.")
         return
 
+    # ── Очищаем temp от аудио-чанков перед рендером (видео нужно для ffmpeg) ──
+    import shutil as _sh
+    for pat in ("chunk_*.mp3", "chunk_*.wav", "chunk_*.m4a", "*.ass"):
+        for f in Path(TEMP_DIR).glob(pat):
+            try: f.unlink()
+            except: pass
+    free_before = _sh.disk_usage(OUTPUT_DIR).free / 1_048_576
+    log(f"Свободно перед рендером: {free_before:.0f} МБ", "💾")
+
     output_files = []
     failed = 0
+    total = len(clips[:CLIP_COUNT])
     for i, clip in enumerate(clips[:CLIP_COUNT], 1):
         try:
-            fp = render_clip(video_path, clip, segments, i, lang, total_clips=len(clips[:CLIP_COUNT]))
+            fp = render_clip(video_path, clip, segments, i, lang, total_clips=total)
             output_files.append(fp)
         except Exception as e:
             failed += 1
             print(f"\n   ⚠️  Клип {i} пропущен: {e}")
+            # Если кончилось место — прекращаем, не пробуем остальные
+            if "место" in str(e).lower() or "space" in str(e).lower():
+                print("   ⛔ Прекращаю рендер — нет места на диске")
+                break
             continue
 
     if not output_files:
         raise RuntimeError("Все клипы упали при рендере — смотри ошибки выше")
     if failed:
-        print(f"\n   ⚠️  Пропущено клипов: {failed} из {len(clips[:CLIP_COUNT])}")
+        print(f"\n   ⚠️  Пропущено клипов: {failed} из {total}")
 
     save_report(clips[:CLIP_COUNT], output_files, lang)
 
-    # ── Очистка temp ──
+    # ── Полная очистка temp ──
     try:
         shutil.rmtree(TEMP_DIR, ignore_errors=True)
         os.makedirs(TEMP_DIR, exist_ok=True)
