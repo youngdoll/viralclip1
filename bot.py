@@ -416,88 +416,128 @@ def get_duration(path: str) -> float:
 
 
 # ══════════════════════════════════════════════════════
-#  3. ТРАНСКРИПЦИЯ
+#  3. ТРАНСКРИПЦИЯ — Groq Whisper API (без локальной модели)
 # ══════════════════════════════════════════════════════
 
-def transcribe(video_path: str) -> tuple:
-    """faster-whisper — в 4-8x быстрее обычного Whisper, с прогресс-баром."""
-    log("Шаг 1/3 — Извлекаю аудио из видео...", "🔊")
+GROQ_AUDIO_CHUNK_SEC = 600   # 10 минут на чанк (Groq лимит ~25 МБ)
+GROQ_AUDIO_MAX_MB    = 24    # безопасный лимит в МБ
 
-    audio    = os.path.join(TEMP_DIR, "audio.wav")  # WAV быстрее для Whisper
-    duration = get_duration(video_path)
 
-    cmd_audio = [
-        "ffmpeg", "-y", "-i", video_path,
-        "-ar", "16000", "-ac", "1", "-map", "a",
-        "-progress", "pipe:1",
-        audio
+def _extract_audio_chunk(video_path: str, start: float, duration: float,
+                         out_path: str) -> float:
+    """Извлекает кусок аудио как mp3, возвращает реальную длину."""
+    cmd = [
+        "ffmpeg", "-y",
+        "-ss", str(start), "-t", str(duration),
+        "-i", video_path,
+        "-ar", "16000", "-ac", "1",
+        "-b:a", "32k",        # низкий битрейт → маленький файл
+        "-map", "a",
+        out_path
     ]
-    process = subprocess.Popen(
-        cmd_audio, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        text=True, encoding="utf-8", errors="replace"
-    )
-    for line in process.stdout:
-        line = line.strip()
-        if line.startswith("out_time_ms="):
-            try:
-                ms = int(line.split("=")[1])
-                progress_bar(ms / 1_000_000, duration, f"{ms/1_000_000:.0f} / {duration:.0f} сек")
-            except ValueError:
-                pass
-    process.wait()
-    print_done("Аудио извлечено")
-
-    # ── faster-whisper (в 4-8x быстрее обычного) ──
-    log("Шаг 2/3 — faster-whisper распознаёт речь...", "🎙️")
-    print("   Модель: base | word_timestamps: вкл | ускорение: INT8\n")
-
-    try:
-        import logging
-        logging.getLogger("faster_whisper").setLevel(logging.ERROR)
-        os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
-        import warnings; warnings.filterwarnings("ignore")
-        from faster_whisper import WhisperModel
-    except ImportError:
-        print("❌ faster-whisper не установлен!")
-        print("   Запусти: pip install faster-whisper")
-        sys.exit(1)
-
-    t0    = time.time()
-    model = WhisperModel("tiny", device="cpu", compute_type="int8")
-
-    # Транскрибируем с прогресс-баром по времени аудио
-    print(f"   Прогресс транскрипции:\n")
-    segments_raw, info = model.transcribe(
-        audio,
-        word_timestamps=True,
-        vad_filter=True,          # пропускает тишину — ещё быстрее
-        vad_parameters={"min_silence_duration_ms": 500},
-    )
-
-    lang = info.language or "en"
-
-    # Собираем сегменты с прогресс-баром
-    segments = []
-    for seg in segments_raw:
-        segments.append({
-            "start": seg.start,
-            "end":   seg.end,
-            "text":  seg.text,
-            "words": [
-                {"word": w.word, "start": w.start, "end": w.end}
-                for w in (seg.words or [])
-            ]
-        })
-        progress_bar(seg.end, duration, f"{seg.end:.0f} / {duration:.0f} сек")
-
-    elapsed = time.time() - t0
-    print_done(f"Транскрипция готова")
-    print(f"   ⏱  Заняло: {elapsed:.0f} сек  (было ~{elapsed*5:.0f} сек на обычном Whisper)")
-
-    log(f"Язык: {lang.upper()} | Сегментов: {len(segments)}", "✅")
-    return segments, lang.lower().strip()
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not os.path.exists(out_path):
+        return 0.0
+    return os.path.getsize(out_path) / 1_048_576  # МБ
 
 
+def _groq_transcribe_chunk(client, audio_path: str) -> dict:
+    """Отправляет аудиофайл в Groq Whisper API, возвращает verbose_json."""
+    with open(audio_path, "rb") as f:
+        result = client.audio.transcriptions.create(
+            file=(os.path.basename(audio_path), f),
+            model="whisper-large-v3-turbo",
+            response_format="verbose_json",
+            timestamp_granularities=["word", "segment"],
+        )
+    return result
+
+
+def transcribe(video_path: str) -> tuple:
+    """Groq Whisper API — транскрипция без локальной модели, без нагрузки на RAM."""
+    log("Шаг 1/3 — Транскрипция через Groq Whisper API...", "🎙️")
+
+    duration = get_duration(video_path)
+    client   = Groq(api_key=os.environ["GROQ_API_KEY"])
+
+    os.makedirs(TEMP_DIR, exist_ok=True)
+
+    # Разбиваем на чанки по GROQ_AUDIO_CHUNK_SEC
+    chunks = []
+    t = 0.0
+    while t < duration:
+        chunk_dur = min(GROQ_AUDIO_CHUNK_SEC, duration - t)
+        chunks.append((t, chunk_dur))
+        t += chunk_dur
+
+    print(f"   Видео: {int(duration//60)} мин → {len(chunks)} чанков для API\n")
+
+    all_segments = []
+    detected_lang = "ru"
+
+    for ci, (chunk_start, chunk_dur) in enumerate(chunks, 1):
+        chunk_path = os.path.join(TEMP_DIR, f"chunk_{ci:02d}.mp3")
+        spinner = SpinnerThread(f"Чанк {ci}/{len(chunks)}: {int(chunk_start//60):02d}:{int(chunk_start%60):02d}").start()
+
+        try:
+            mb = _extract_audio_chunk(video_path, chunk_start, chunk_dur, chunk_path)
+            if mb == 0:
+                spinner.stop(ok=False)
+                print(f"   ⚠️  Чанк {ci} не извлёкся, пропускаем")
+                continue
+
+            # Если файл слишком большой — понижаем битрейт
+            if mb > GROQ_AUDIO_MAX_MB:
+                cmd_reenc = [
+                    "ffmpeg", "-y", "-i", chunk_path,
+                    "-b:a", "16k", chunk_path + "_small.mp3"
+                ]
+                subprocess.run(cmd_reenc, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                os.replace(chunk_path + "_small.mp3", chunk_path)
+
+            result = _groq_transcribe_chunk(client, chunk_path)
+            spinner.stop(ok=True)
+
+            # Определяем язык по первому чанку
+            if ci == 1 and hasattr(result, "language"):
+                detected_lang = result.language or "ru"
+
+            # Собираем сегменты со смещением времени
+            raw_segs = getattr(result, "segments", None) or []
+            for seg in raw_segs:
+                seg_start = float(seg.get("start", 0) if isinstance(seg, dict) else seg.start) + chunk_start
+                seg_end   = float(seg.get("end",   0) if isinstance(seg, dict) else seg.end)   + chunk_start
+                seg_text  = seg.get("text", "") if isinstance(seg, dict) else seg.text
+
+                raw_words = getattr(seg, "words", None) or (seg.get("words") if isinstance(seg, dict) else None) or []
+                words = []
+                for w in raw_words:
+                    ws = float(w.get("start", 0) if isinstance(w, dict) else w.start) + chunk_start
+                    we = float(w.get("end",   0) if isinstance(w, dict) else w.end)   + chunk_start
+                    wt = w.get("word", "") if isinstance(w, dict) else w.word
+                    words.append({"word": wt, "start": ws, "end": we})
+
+                all_segments.append({
+                    "start": seg_start,
+                    "end":   seg_end,
+                    "text":  seg_text,
+                    "words": words,
+                })
+
+        except Exception as e:
+            spinner.stop(ok=False)
+            print(f"   ⚠️  Чанк {ci} ошибка: {e}")
+        finally:
+            try: os.unlink(chunk_path)
+            except: pass
+
+        progress_bar(ci, len(chunks), f"{ci}/{len(chunks)} чанков")
+
+    print_done("Транскрипция готова")
+    log(f"Язык: {detected_lang.upper()} | Сегментов: {len(all_segments)}", "✅")
+
+    segments = all_segments
+    return segments, detected_lang.lower().strip()
 # ══════════════════════════════════════════════════════
 #  4. GEMINI: вирусные моменты
 # ══════════════════════════════════════════════════════
