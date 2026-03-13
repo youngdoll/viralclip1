@@ -133,6 +133,7 @@ def _run_job(job_id: str, source: str, source_type: str, extra_args: list):
         for raw in proc.stdout:
             line = raw.rstrip("\n")
             append_job_log(job_id, line)
+            print(f"[BOT] {line}", flush=True)
             evt = _parse_step(line)
             if evt:
                 q.put({"type": "progress", **evt})
