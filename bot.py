@@ -270,14 +270,22 @@ def download_video(url: str) -> str:
 
     out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
 
+    # Прокси через переменную среды YT_PROXY (необязательно)
+    proxy_url = os.environ.get("YT_PROXY", "").strip()
+    proxy_args = ["--proxy", proxy_url] if proxy_url else []
+    if proxy_url:
+        print(f"   🔀 Прокси: {proxy_url}")
+
     base_args = _get_ytdlp_cmd() + [
         "--output", out_tmpl,
         "--no-playlist",
         "--progress",
         "--newline",
         "--retries", "3",
+        "--fragment-retries", "3",
         "--merge-output-format", "mp4",
-    ]
+        "--no-warnings",
+    ] + proxy_args
 
     FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
     FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]
@@ -288,21 +296,23 @@ def download_video(url: str) -> str:
     if has_cookies:
         print(f"   🍪 cookies.txt найден")
     else:
-        print("   ℹ️  cookies.txt не найден — используем публичные клиенты")
+        print("   ℹ️  cookies.txt не найден")
 
+    # Стратегии в порядке надёжности
     strategies = [
-        ("android_vr",      ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-        ("tv_embedded",     ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
-        ("android,tv",      ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
-        ("mweb",            ["--extractor-args", "youtube:player_client=mweb"], FMT_UNIVERSAL),
+        ("ios",         ["--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
+        ("android_vr",  ["--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+        ("tv_embedded", ["--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
+        ("android,tv",  ["--extractor-args", "youtube:player_client=android,tv_embedded"], FMT_UNIVERSAL),
+        ("mweb",        ["--extractor-args", "youtube:player_client=mweb"],        FMT_UNIVERSAL),
     ]
     if has_cookies:
         strategies += [
-            ("cookies+android_vr", ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-            ("cookies+tv_embedded",["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"], FMT_UNIVERSAL),
-            ("cookies+web",        ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"], FMT_UNIVERSAL),
-            ("cookies+mweb",       ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=mweb"], FMT_UNIVERSAL),
-            ("cookies (std)",      ["--cookies", cookies_file], FMT_UNIVERSAL),
+            ("cookies+ios",      ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
+            ("cookies+android",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
+            ("cookies+web",      ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"],        FMT_UNIVERSAL),
+            ("cookies+tv",       ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"],FMT_UNIVERSAL),
+            ("cookies (std)",    ["--cookies", cookies_file], FMT_UNIVERSAL),
         ]
 
     last_err = ""
@@ -314,12 +324,14 @@ def download_video(url: str) -> str:
             return _find_video_file()
         if err:
             last_err = err
-            print(f"\n   ⚠️  {err}")
+            # Показываем только короткое сообщение
+            short = err.split("\n")[0][:120]
+            print(f"\n   ⚠️  {short}")
 
     raise RuntimeError(
         f"YouTube заблокировал скачивание с этого сервера. "
-        f"Загрузи видео файлом через вкладку Файл. "
-        f"Причина: {last_err}"
+        f"Загрузи видео файлом (скачай через cobalt.tools или 4K Downloader). "
+        f"Причина: {last_err[:200]}"
     )
 
 
@@ -1071,7 +1083,7 @@ def build_ass(segments: list, clip_start: float, clip_end: float, lang: str) -> 
 #  6. РЕНДЕР КЛИПА с прогресс-баром FFmpeg
 # ══════════════════════════════════════════════════════
 
-def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str) -> str:
+def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str, total_clips: int = 20) -> str:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     os.makedirs(TEMP_DIR,   exist_ok=True)
 
@@ -1083,7 +1095,7 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
     start = clip["start"]
     dur   = clip["end"] - clip["start"]
 
-    log(f"Рендерю клип {idx}/{CLIP_COUNT}: «{clip['title']}»  ({dur:.0f} сек)", "🎬")
+    log(f"Рендерю клип {idx}/{total_clips}: «{clip['title']}»  ({dur:.0f} сек)", "🎬")
 
     with open(ass_p, "w", encoding="utf-8") as f:
         f.write(build_ass(segments, clip["start"], clip["end"], lang))
@@ -1257,7 +1269,7 @@ def _process_one(video_path: str, lang_override: str | None = None) -> None:
     failed = 0
     for i, clip in enumerate(clips[:CLIP_COUNT], 1):
         try:
-            fp = render_clip(video_path, clip, segments, i, lang)
+            fp = render_clip(video_path, clip, segments, i, lang, total_clips=len(clips[:CLIP_COUNT]))
             output_files.append(fp)
         except Exception as e:
             failed += 1
