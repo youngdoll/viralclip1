@@ -33,8 +33,23 @@ from groq import Groq
 CLIP_COUNT   = 20    # Максимум клипов (минимум 5 — жёсткое требование)
 MIN_CLIP_SEC = 15
 MAX_CLIP_SEC = 55
-OUTPUT_DIR   = "output"
-TEMP_DIR     = "temp"
+# ── Пути: используем /data (Railway Volume) если доступно ──
+def _resolve_dir(name: str) -> str:
+    """
+    Если примонтирован Railway Volume (/data), используем его —
+    там 5 ГБ постоянного места.
+    Иначе падаем обратно на локальные папки.
+    """
+    data = Path("/data")
+    if data.exists() and os.access(str(data), os.W_OK):
+        p = data / name
+    else:
+        p = Path(name)
+    p.mkdir(parents=True, exist_ok=True)
+    return str(p)
+
+OUTPUT_DIR = _resolve_dir("output")
+TEMP_DIR   = _resolve_dir("temp")
 
 TRANSCRIPT_MAX_CHARS = 60000   # Groq llama-3.3-70b: 128k контекст
 ZONE_SIZE_SEC        = 90      # Каждая зона анализа = 90 сек (гарантирует покрытие)
