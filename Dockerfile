@@ -8,7 +8,7 @@ WORKDIR /app
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-# Обновляем yt-dlp до последней версии — это КРИТИЧНО для обхода блокировок
+# Всегда свежая версия yt-dlp — обновляют ежедневно для обхода блокировок
 RUN pip install --no-cache-dir --upgrade yt-dlp
 
 COPY bot.py ./
@@ -16,6 +16,7 @@ COPY web/ ./web/
 RUN mkdir -p web/uploads web/outputs web/static
 
 ENV PORT=8000
+ENV PYTHONUNBUFFERED=1
 
 CMD python -m uvicorn web.app:app \
     --host 0.0.0.0 --port ${PORT} --workers 1 \
