@@ -150,14 +150,6 @@ def check_dependencies(need_ytdlp: bool = True):
         if not ok:
             all_ok = False
 
-    # whisper — Python пакет, проверяем через import
-    try:
-        import faster_whisper
-        print(f"   ✅ faster-whisper")
-    except ImportError:
-        print(f"   ❌ faster-whisper  (запусти: pip install faster-whisper)")
-        all_ok = False
-
     # yt-dlp — Python пакет, проверяем через import
     if need_ytdlp:
         try:
