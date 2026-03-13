@@ -1106,61 +1106,60 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
 
     ass_escaped = _esc_ass(ass_p)
 
-    cmd = [
-        "ffmpeg", "-y",
-        "-ss", str(start),
-        "-t",  str(dur),
-        "-i",  video_path,
-        "-vf", (
-            "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,"
-            "scale=1080:1920:flags=lanczos,"
-            f"ass={ass_escaped}"
-        ),
-        "-c:v",    "libx264",
-        "-preset", "fast",
-        "-crf",    "22",
-        "-c:a",    "aac",
-        "-b:a",    "192k",
-        "-movflags", "+faststart",
-        "-progress", "pipe:1",
-        "-nostats",
-        out_p
-    ]
+    def _run_ffmpeg(vf_filter: str) -> tuple[int, list[str]]:
+        """Запускает ffmpeg с заданным vf фильтром. Возвращает (returncode, stderr_lines)."""
+        cmd = [
+            "ffmpeg", "-y",
+            "-ss", str(start),
+            "-t",  str(dur),
+            "-i",  video_path,
+            "-vf", vf_filter,
+            "-c:v",    "libx264",
+            "-preset", "fast",
+            "-crf",    "22",
+            "-c:a",    "aac",
+            "-b:a",    "192k",
+            "-movflags", "+faststart",
+            "-progress", "pipe:1",
+            "-nostats",
+            out_p
+        ]
+        errs = []
+        import threading as _th
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        def _re():
+            for l in proc.stderr: errs.append(l.rstrip())
+        t = _th.Thread(target=_re, daemon=True); t.start()
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("out_time_ms="):
+                try:
+                    ms = int(line.split("=")[1])
+                    cur = ms / 1_000_000
+                    progress_bar(cur, dur, f"{cur:.1f} / {dur:.1f} сек")
+                except ValueError:
+                    pass
+        proc.wait(); t.join(timeout=2)
+        return proc.returncode, errs
 
+    # Попытка 1: с субтитрами ASS
     print(f"   $ ffmpeg  [crop → scale → subtitles → encode]\n")
-
-    stderr_lines = []
-    process = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", errors="replace"
+    vf_with_subs = (
+        "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,"
+        "scale=1080:1920:flags=lanczos,"
+        f"ass={ass_escaped}"
     )
+    rc, stderr_lines = _run_ffmpeg(vf_with_subs)
 
-    # Читаем stdout (прогресс) и stderr (ошибки) параллельно
-    import threading as _th
-    def _read_stderr():
-        for l in process.stderr:
-            stderr_lines.append(l.rstrip())
-    _t = _th.Thread(target=_read_stderr, daemon=True)
-    _t.start()
+    # Попытка 2: без субтитров (fallback если ASS упал)
+    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
+        err_tail = "\n".join(stderr_lines[-8:])
+        print(f"\n   ⚠️  ASS субтитры упали, рендерю без субтитров...\n   Причина: {err_tail[-200:]}\n")
+        vf_no_subs = "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=1080:1920:flags=lanczos"
+        rc, stderr_lines = _run_ffmpeg(vf_no_subs)
 
-    current = 0.0
-    for line in process.stdout:
-        line = line.strip()
-        if line.startswith("out_time_ms="):
-            try:
-                ms = int(line.split("=")[1])
-                current = ms / 1_000_000
-                progress_bar(current, dur, f"{current:.1f} / {dur:.1f} сек")
-            except ValueError:
-                pass
-
-    process.wait()
-    _t.join(timeout=2)
-
-    if process.returncode != 0:
-        # Показываем последние строки stderr для диагностики
+    if rc != 0 or not os.path.exists(out_p) or os.path.getsize(out_p) < 10_000:
         err_tail = "\n".join(stderr_lines[-15:])
         print(f"\n❌ FFmpeg ошибка на клипе {idx}:\n{err_tail}")
         raise RuntimeError(f"FFmpeg failed on clip {idx}: {err_tail[-300:]}")
