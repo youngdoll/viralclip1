@@ -5,7 +5,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfi
 WORKDIR /app
 
 COPY requirements.txt ./
-COPY web/requirements_web.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py ./
