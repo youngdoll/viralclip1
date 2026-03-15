@@ -168,8 +168,14 @@ def _run_job(job_id: str, source: str, source_type: str, extra_args: list):
                            "url":  f"/jobs/{job_id}/clips/{c.name}",
                            "size": round(c.stat().st_size / 1_048_576, 1)}
                           for c in clips]
-            update_job(job_id, status="done", clips_count=len(clips))
-            q.put({"type": "done", "clips": clips_data})
+            if clips_data:
+                update_job(job_id, status="done", clips_count=len(clips))
+                q.put({"type": "done", "clips": clips_data})
+            else:
+                # Бот завершился без ошибки, но клипы не созданы
+                err = last_error_msg or "Клипы не созданы. Проверь логи — возможно ffmpeg упал или места нет."
+                update_job(job_id, status="error", error_msg=err)
+                q.put({"type": "error", "msg": err})
         else:
             err = last_error_msg or "Бот завершился с ошибкой. Попробуй снова."
             update_job(job_id, status="error", error_msg=err)
