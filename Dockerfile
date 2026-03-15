@@ -1,17 +1,20 @@
 FROM python:3.11-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg libsndfile1 libgomp1 curl fontconfig fonts-dejavu-core fonts-liberation \
-    && rm -rf /var/lib/apt/lists/* && fc-cache -fv
+    ffmpeg libsndfile1 libgomp1 curl fontconfig \
+    fonts-dejavu-core fonts-liberation fonts-noto-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -fv
 
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-# Всегда свежая версия yt-dlp — обновляют ежедневно для обхода блокировок
-RUN pip install --no-cache-dir --upgrade yt-dlp
+RUN pip install --no-cache-dir -r requirements.txt \
+ && pip install --no-cache-dir --upgrade yt-dlp
 
 COPY bot.py ./
+# cookies.txt копируется только если существует и валиден
+COPY cookies.txt ./
 COPY web/ ./web/
 RUN mkdir -p web/uploads web/outputs web/static
 
