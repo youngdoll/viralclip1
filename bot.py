@@ -335,13 +335,11 @@ def _prepare_cookies() -> str | None:
 
 def download_video(url: str) -> str:
     """
-    Скачивает видео с YouTube.
-    Порядок стратегий:
-      1) OAuth2 (токен из YT_OAUTH_JSON) — самый надёжный
-      2) Прокси (YT_PROXY) — если задан
-      3) cookies.txt — если есть рядом с bot.py
-      4) Публичные клиенты — fallback
+    Скачивает видео с YouTube через yt-dlp Python API.
+    Перебирает несколько стратегий player_client по порядку надёжности.
     """
+    import yt_dlp as _ytdlp
+
     log(f"Скачиваю с YouTube: {url}", "⬇️")
     os.makedirs(TEMP_DIR, exist_ok=True)
 
@@ -349,69 +347,93 @@ def download_video(url: str) -> str:
         try: old_f.unlink()
         except: pass
 
-    out_tmpl = os.path.join(TEMP_DIR, "video.%(ext)s")
-
-    # ── Прокси (опционально) ──
+    out_tmpl   = os.path.join(TEMP_DIR, "video.%(ext)s")
+    cookies_f  = _prepare_cookies()
     proxy_url  = os.environ.get("YT_PROXY", "").strip()
-    proxy_args = ["--proxy", proxy_url] if proxy_url else []
     if proxy_url:
         print(f"   🔀 Прокси: {proxy_url}")
 
-    # ── Cookies (из env или файла) ──
-    cookies_file = _prepare_cookies()
-    has_cookies  = bool(cookies_file)
+    # Прогресс-хук для progress_bar
+    _last_pct = [-1]
+    def _phook(d):
+        if d["status"] == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate", 0)
+            done  = d.get("downloaded_bytes", 0)
+            if total > 0:
+                pct = int(done / total * 100)
+                if pct != _last_pct[0]:
+                    progress_bar(done, total, f"{done/1048576:.1f}/{total/1048576:.1f} МБ")
+                    _last_pct[0] = pct
+        elif d["status"] == "finished":
+            print_done("Загрузка завершена")
 
-    base_args = _get_ytdlp_cmd() + [
-        "--output", out_tmpl,
-        "--no-playlist",
-        "--progress",
-        "--newline",
-        "--retries", "3",
-        "--fragment-retries", "3",
-        "--merge-output-format", "mp4",
-        "--no-warnings",
-    ] + proxy_args
+    base_opts = {
+        "outtmpl":              out_tmpl,
+        "noplaylist":           True,
+        "progress_hooks":       [_phook],
+        "merge_output_format":  "mp4",
+        "retries":              5,
+        "fragment_retries":     5,
+        "quiet":                True,
+        "no_warnings":          True,
+        "socket_timeout":       60,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/125.0.0.0 Safari/537.36"
+            ),
+        },
+    }
+    if proxy_url:
+        base_opts["proxy"] = proxy_url
+    if cookies_f:
+        base_opts["cookiefile"] = cookies_f
 
-    FMT_UNIVERSAL = ["--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"]
-    FMT_ANDROID   = ["--format", "best[ext=mp4]/best"]
+    FMT_BEST   = "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[ext=mp4]/best"
+    FMT_SIMPLE = "best[ext=mp4]/best"
 
-    # ── Стратегии: cookies (приоритет) → публичные ──
+    # Стратегии: сначала с cookies (если есть), потом публичные клиенты
     strategies = []
-
-    # 1. С cookies — наиболее надёжно при наличии
-    if has_cookies:
+    if cookies_f:
         strategies += [
-            ("cookies+web",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=web"],        FMT_UNIVERSAL),
-            ("cookies+ios",  ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=ios"],        FMT_ANDROID),
-            ("cookies+tv",   ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=tv_embedded"],FMT_UNIVERSAL),
-            ("cookies+vr",   ["--cookies", cookies_file, "--extractor-args", "youtube:player_client=android_vr"], FMT_ANDROID),
-            ("cookies",      ["--cookies", cookies_file],                                                          FMT_UNIVERSAL),
+            ("cookies+android_vr", {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["android_vr"]}}}),
+            ("cookies+ios",        {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["ios"]}}}),
+            ("cookies+tv",         {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["tv_embedded"]}}}),
+            ("cookies+web",        {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["web"]}}}),
         ]
-
-    # 2. Без cookies — публичные клиенты
     strategies += [
-        ("ios",         ["--extractor-args", "youtube:player_client=ios"],                   FMT_ANDROID),
-        ("android_vr",  ["--extractor-args", "youtube:player_client=android_vr"],            FMT_ANDROID),
-        ("tv_embedded", ["--extractor-args", "youtube:player_client=tv_embedded"],           FMT_UNIVERSAL),
-        ("android,tv",  ["--extractor-args", "youtube:player_client=android,tv_embedded"],   FMT_UNIVERSAL),
-        ("mweb",        ["--extractor-args", "youtube:player_client=mweb"],                  FMT_UNIVERSAL),
+        ("android_vr",  {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["android_vr"]}}}),
+        ("ios",         {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["ios"]}}}),
+        ("tv_embedded", {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["tv_embedded"]}}}),
+        ("android+tv",  {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["android", "tv_embedded"]}}}),
+        ("mweb",        {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["mweb"]}}}),
+        ("default",     {"format": FMT_BEST}),
     ]
 
     last_err = ""
-    for i, (label, extra, fmt) in enumerate(strategies, 1):
-        print(f"\n   Попытка {i}/{len(strategies)}: {label}...")
-        ok, err = _run_ytdlp(base_args + fmt + extra + [url])
-        if ok:
-            print_done(f"Видео скачано ({label})")
-            return _find_video_file()
-        if err:
-            last_err = err
-            short = err.split("\n")[0][:140]
-            print(f"\n   ⚠️  {short}")
+    for i, (label, extra) in enumerate(strategies, 1):
+        print(f"\n   Попытка {i}/{len(strategies)}: [{label}]...", flush=True)
+        opts = {**base_opts, **extra}
+        try:
+            with _ytdlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+            vf = _find_video_file()
+            print_done(f"Видео скачано [{label}]")
+            return vf
+        except _ytdlp.utils.DownloadError as e:
+            last_err = str(e).replace("\n", " ")[:300]
+            print(f"\n   ⚠️  {last_err[:150]}", flush=True)
+        except FileNotFoundError:
+            last_err = "Файл не найден после загрузки"
+            print(f"\n   ⚠️  {last_err}", flush=True)
+        except Exception as e:
+            last_err = str(e)[:200]
+            print(f"\n   ⚠️  Ошибка: {last_err}", flush=True)
 
     raise RuntimeError(
         f"YouTube заблокировал скачивание. "
-        f"Загрузи видео файлом (cobalt.tools → MP4). "
+        f"Загрузи видео файлом через вкладку «Файл» (cobalt.tools → MP4). "
         f"Причина: {last_err[:200]}"
     )
 
@@ -1575,6 +1597,8 @@ def main():
         except Exception as e:
             print(f"\n\n❌ Ошибка: {e}")
             import traceback; traceback.print_exc()
+            if server_mode:
+                sys.exit(1)   # ← ВАЖНО: сигнализируем app.py что задача упала
 
         # ── Меню следующего видео ──
         if server_mode:
