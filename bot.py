@@ -333,10 +333,26 @@ def _prepare_cookies() -> str | None:
     return None
 
 
+def _ytdlp_download(opts: dict, url: str) -> bool:
+    """Запускает одну попытку скачивания через yt-dlp Python API. Возвращает True если успех."""
+    try:
+        import yt_dlp as _ytdlp
+        with _ytdlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+        _find_video_file()   # бросает FileNotFoundError если пусто
+        return True
+    except Exception:
+        return False
+
+
 def download_video(url: str) -> str:
     """
-    Скачивает видео с YouTube через yt-dlp Python API.
-    Перебирает несколько стратегий player_client по порядку надёжности.
+    Скачивает видео с YouTube.
+    Стратегии по убыванию надёжности:
+      1) OAuth2 плагин (yt-dlp-youtube-oauth2) — если установлен
+      2) Cookies (из Railway env YT_COOKIES_GZ / YT_COOKIES_B64 / файл cookies.txt)
+         + каждый player_client
+      3) Прямые публичные клиенты (без авторизации)
     """
     import yt_dlp as _ytdlp
 
@@ -347,27 +363,34 @@ def download_video(url: str) -> str:
         try: old_f.unlink()
         except: pass
 
-    out_tmpl   = os.path.join(TEMP_DIR, "video.%(ext)s")
-    cookies_f  = _prepare_cookies()
-    proxy_url  = os.environ.get("YT_PROXY", "").strip()
+    out_tmpl  = os.path.join(TEMP_DIR, "video.%(ext)s")
+    proxy_url = os.environ.get("YT_PROXY", "").strip()
     if proxy_url:
         print(f"   🔀 Прокси: {proxy_url}")
 
-    # Прогресс-хук для progress_bar
-    _last_pct = [-1]
+    # Cookies из env или файла
+    cookies_f = _prepare_cookies()
+
+    # Прогресс-хук
+    _last: list = [-1]
     def _phook(d):
         if d["status"] == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate", 0)
             done  = d.get("downloaded_bytes", 0)
             if total > 0:
                 pct = int(done / total * 100)
-                if pct != _last_pct[0]:
-                    progress_bar(done, total, f"{done/1048576:.1f}/{total/1048576:.1f} МБ")
-                    _last_pct[0] = pct
+                if pct != _last[0]:
+                    progress_bar(done, total,
+                                 f"{done/1048576:.1f}/{total/1048576:.1f} МБ")
+                    _last[0] = pct
         elif d["status"] == "finished":
             print_done("Загрузка завершена")
 
-    base_opts = {
+    FMT_BEST   = ("bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]"
+                  "/bestvideo[height<=1080]+bestaudio/best[ext=mp4]/best")
+    FMT_SIMPLE = "best[ext=mp4]/best"
+
+    BASE = {
         "outtmpl":              out_tmpl,
         "noplaylist":           True,
         "progress_hooks":       [_phook],
@@ -386,35 +409,62 @@ def download_video(url: str) -> str:
         },
     }
     if proxy_url:
-        base_opts["proxy"] = proxy_url
+        BASE["proxy"] = proxy_url
     if cookies_f:
-        base_opts["cookiefile"] = cookies_f
+        BASE["cookiefile"] = cookies_f
 
-    FMT_BEST   = "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[ext=mp4]/best"
-    FMT_SIMPLE = "best[ext=mp4]/best"
+    # ─── Список стратегий ────────────────────────────────────
+    strategies: list[tuple[str, dict]] = []
 
-    # Стратегии: сначала с cookies (если есть), потом публичные клиенты
-    strategies = []
+    # 1. OAuth2 плагин (yt-dlp-youtube-oauth2) — самый надёжный
+    try:
+        import yt_dlp_youtube_oauth2  # type: ignore  # noqa
+        token_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".oauth2_token.json")
+        strategies.append(("oauth2", {
+            **BASE,
+            "format":   FMT_BEST,
+            "username": "oauth2",
+            "password": "",
+            # плагин сам подхватывает токен из файла если есть
+        }))
+        print("   🔑 OAuth2 плагин найден — используем в первую очередь")
+    except ImportError:
+        pass
+
+    # 2. Cookies + разные player_client
     if cookies_f:
-        strategies += [
-            ("cookies+android_vr", {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["android_vr"]}}}),
-            ("cookies+ios",        {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["ios"]}}}),
-            ("cookies+tv",         {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["tv_embedded"]}}}),
-            ("cookies+web",        {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["web"]}}}),
-        ]
-    strategies += [
-        ("android_vr",  {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["android_vr"]}}}),
-        ("ios",         {"format": FMT_SIMPLE, "extractor_args": {"youtube": {"player_client": ["ios"]}}}),
-        ("tv_embedded", {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["tv_embedded"]}}}),
-        ("android+tv",  {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["android", "tv_embedded"]}}}),
-        ("mweb",        {"format": FMT_BEST,   "extractor_args": {"youtube": {"player_client": ["mweb"]}}}),
-        ("default",     {"format": FMT_BEST}),
-    ]
+        for client, fmt in [
+            ("android_vr",  FMT_SIMPLE),
+            ("ios",         FMT_SIMPLE),
+            ("tv_embedded", FMT_BEST),
+            ("web",         FMT_BEST),
+        ]:
+            strategies.append((f"cookies+{client}", {
+                **BASE,
+                "format":          fmt,
+                "extractor_args":  {"youtube": {"player_client": [client]}},
+            }))
 
-    last_err = ""
-    for i, (label, extra) in enumerate(strategies, 1):
+    # 3. Публичные клиенты (без авторизации)
+    for client, fmt in [
+        ("android_vr",                 FMT_SIMPLE),
+        ("ios",                        FMT_SIMPLE),
+        ("tv_embedded",                FMT_BEST),
+        (["android_vr", "tv_embedded"],FMT_SIMPLE),
+        ("mweb",                       FMT_BEST),
+    ]:
+        strategies.append((f"public:{client}", {
+            **BASE,
+            "format":         fmt,
+            "extractor_args": {"youtube": {
+                "player_client": [client] if isinstance(client, str) else client,
+            }},
+        }))
+
+    # ─── Перебираем стратегии ────────────────────────────────
+    last_err = "неизвестная ошибка"
+    for i, (label, opts) in enumerate(strategies, 1):
         print(f"\n   Попытка {i}/{len(strategies)}: [{label}]...", flush=True)
-        opts = {**base_opts, **extra}
         try:
             with _ytdlp.YoutubeDL(opts) as ydl:
                 ydl.download([url])
@@ -422,18 +472,18 @@ def download_video(url: str) -> str:
             print_done(f"Видео скачано [{label}]")
             return vf
         except _ytdlp.utils.DownloadError as e:
-            last_err = str(e).replace("\n", " ")[:300]
+            last_err = str(e).replace("\n", " ").strip()[:280]
             print(f"\n   ⚠️  {last_err[:150]}", flush=True)
         except FileNotFoundError:
-            last_err = "Файл не найден после загрузки"
+            last_err = "файл не найден после загрузки"
             print(f"\n   ⚠️  {last_err}", flush=True)
         except Exception as e:
             last_err = str(e)[:200]
-            print(f"\n   ⚠️  Ошибка: {last_err}", flush=True)
+            print(f"\n   ⚠️  {last_err}", flush=True)
 
     raise RuntimeError(
-        f"YouTube заблокировал скачивание. "
-        f"Загрузи видео файлом через вкладку «Файл» (cobalt.tools → MP4). "
+        "YouTube заблокировал скачивание. "
+        "Загрузи видео файлом через вкладку «Файл» (cobalt.tools → MP4). "
         f"Причина: {last_err[:200]}"
     )
 
@@ -1598,11 +1648,11 @@ def main():
             print(f"\n\n❌ Ошибка: {e}")
             import traceback; traceback.print_exc()
             if server_mode:
-                sys.exit(1)   # ← ВАЖНО: сигнализируем app.py что задача упала
+                sys.exit(1)  # ← сигнал app.py что задача упала
 
         # ── Меню следующего видео ──
         if server_mode:
-            break  # на сервере каждая задача — отдельный запуск
+            break
         result = _ask_next_video()
         if result is None:
             print("\n  До свидания! 👋\n")
