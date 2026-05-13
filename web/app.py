@@ -42,6 +42,9 @@ def _delete_job_files(job_id: str):
     out_dir = OUTPUTS / job_id
     if out_dir.exists():
         shutil.rmtree(out_dir, ignore_errors=True)
+    temp_dir = _DATA / "temp" / job_id
+    if temp_dir.exists():
+        shutil.rmtree(temp_dir, ignore_errors=True)
     for f in UPLOADS.glob(f"{job_id}.*"):
         f.unlink(missing_ok=True)
 
@@ -129,12 +132,15 @@ def _run_job(job_id: str, source: str, source_type: str, extra_args: list):
         q.put({"type": "end"})
         return
 
+    job_temp = _DATA / "temp" / job_id
+    job_temp.mkdir(parents=True, exist_ok=True)
+
     cmd = [sys.executable, str(ROOT_DIR / "bot.py")]
     if source_type == "url":
         cmd.append(source)
     else:
         cmd += ["--file", source]
-    cmd += ["--output", str(job_out)] + extra_args
+    cmd += ["--output", str(job_out), "--temp", str(job_temp)] + extra_args
 
     env = os.environ.copy()
     env["GROQ_API_KEY"] = groq_key
@@ -156,7 +162,9 @@ def _run_job(job_id: str, source: str, source_type: str, extra_args: list):
             if evt:
                 if evt.get("step") == "error":
                     last_error_msg = evt.get("msg", "")
-                q.put({"type": "progress", **evt})
+                q.put({"type": "progress", **evt, "line": line})
+            else:
+                q.put({"type": "log", "line": line})
 
         proc.wait()
 
@@ -251,7 +259,7 @@ async def create_from_file(
     try:
         with open(up_path, "wb") as f:
             while True:
-                chunk = await video.read(1024 * 1024)  # 1 МБ чанки
+                chunk = await video.read(8 * 1024 * 1024)  # 8 МБ чанки для ускорения
                 if not chunk:
                     break
                 f.write(chunk)
@@ -281,7 +289,7 @@ async def job_events(job_id: str, request: Request):
         def send(obj: dict) -> str:
             return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
-        # Уже завершена
+        # Если уже завершена, отправляем финальный статус и лог
         if job.status in ("done", "error", "deleted"):
             if job.status == "done":
                 clips = [c for c in sorted((OUTPUTS / job_id).glob("clip_*.mp4"))
@@ -290,17 +298,25 @@ async def job_events(job_id: str, request: Request):
                                 "url":  f"/jobs/{job_id}/clips/{c.name}",
                                 "size": round(c.stat().st_size / 1_048_576, 1)}
                                for c in clips]
-                yield send({"type": "done", "clips": clips_data})
+                yield send({"type": "done", "clips": clips_data, "log": job.log})
             else:
-                yield send({"type": "error", "msg": job.error_msg or "Ошибка"})
+                yield send({"type": "error", "msg": job.error_msg or "Ошибка", "log": job.log})
             return
 
-        # Ждём очередь
+        # Ждём очередь или ловим текущий статус
         q = None
         for _ in range(120):
             q = _queues.get(job_id)
             if q:
                 break
+            # Если пока ждем очередь, задача успела упасть/завершиться
+            job_refresh = get_job(job_id)
+            if job_refresh and job_refresh.status in ("done", "error"):
+                if job_refresh.status == "done":
+                    yield send({"type": "done", "log": job_refresh.log})
+                else:
+                    yield send({"type": "error", "msg": job_refresh.error_msg, "log": job_refresh.log})
+                return
             await asyncio.sleep(0.5)
 
         if not q:
@@ -318,6 +334,9 @@ async def job_events(job_id: str, request: Request):
 
             if evt.get("type") == "end":
                 break
+
+            # Добавляем лог в каждое событие, если нужно для real-time отображения
+            # Или просто посылаем строку лога отдельно
             yield send(evt)
             if evt.get("type") in ("done", "error"):
                 break

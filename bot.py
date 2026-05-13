@@ -21,8 +21,6 @@
 import os, sys, json, subprocess, argparse, re, time, shutil, threading, warnings
 warnings.filterwarnings("ignore")
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
-os.environ.setdefault("HF_TOKEN", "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")
-os.environ.setdefault("HUGGING_FACE_HUB_TOKEN", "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")
 from pathlib import Path
 from groq import Groq
 
@@ -51,6 +49,11 @@ def _resolve_dir(name: str) -> str:
 OUTPUT_DIR = _resolve_dir("output")
 TEMP_DIR   = _resolve_dir("temp")
 
+def _set_temp_dir(path: str):
+    global TEMP_DIR
+    TEMP_DIR = path
+    os.makedirs(TEMP_DIR, exist_ok=True)
+
 TRANSCRIPT_MAX_CHARS = 60000   # Groq llama-3.3-70b: 128k контекст
 ZONE_SIZE_SEC        = 90      # Каждая зона анализа = 90 сек (гарантирует покрытие)
 ZONE_OVERLAP_SEC     = 10      # Перекрытие между зонами — не пропускаем стыки
@@ -71,8 +74,20 @@ COLOR_SHADOW  = "&HA0000000"   # 🌑 Тень
 BOLD         = 1
 OUTLINE_SIZE = 4    # Немного толще обводка под крупный шрифт
 SHADOW_SIZE  = 1
-FONT_RU = "Arial"
-FONT_EN = "Arial"
+# Пробуем найти подходящий шрифт в системе (для Linux/Railway)
+def _detect_font():
+    for f in ["Arial", "DejaVu Sans", "Liberation Sans", "FreeSans"]:
+        try:
+            r = subprocess.run(["fc-list", f], capture_output=True, text=True)
+            if f.lower() in r.stdout.lower():
+                return f
+        except:
+            pass
+    return "Sans"
+
+SYSTEM_FONT = _detect_font()
+FONT_RU = SYSTEM_FONT
+FONT_EN = SYSTEM_FONT
 
 STOP_RU = {
     "и","в","на","не","что","это","как","с","а","но","по","из","к","у","за",
@@ -1262,10 +1277,14 @@ def render_clip(video_path: str, clip: dict, segments: list, idx: int, lang: str
             # Windows: экранируем только букву диска C: → C\:
             if re.match(r'^[A-Za-z]:', p):
                 p = p[0] + "\\:" + p[2:]
+            # Дополнительно экранируем запятые и пробелы для фильтра ass
+            p = p.replace(",", "\\,")
+            p = p.replace(" ", "\\ ")
         else:
-            # Linux: экранируем двоеточия и пробелы
+            # Linux: экранируем двоеточия, запятые и пробелы
             p = p.replace("\\", "/")
             p = p.replace(":", "\\:")
+            p = p.replace(",", "\\,")
             p = p.replace(" ", "\\ ")
         return p
 
@@ -1573,6 +1592,7 @@ def main():
     parser.add_argument("--min-sec", type=int, default=MIN_CLIP_SEC, help=f"Мин. длина сек (def {MIN_CLIP_SEC})")
     parser.add_argument("--max-sec", type=int, default=MAX_CLIP_SEC, help=f"Макс. длина сек (def {MAX_CLIP_SEC})")
     parser.add_argument("--output",  default=OUTPUT_DIR,             help="Папка вывода")
+    parser.add_argument("--temp",    default=None,                   help="Папка временных файлов")
     parser.add_argument("--server",  action="store_true",            help="Серверный режим — без интерактивных меню")
 
     args = parser.parse_args()
@@ -1581,6 +1601,8 @@ def main():
     MIN_CLIP_SEC = args.min_sec
     MAX_CLIP_SEC = args.max_sec
     OUTPUT_DIR   = args.output
+    if args.temp:
+        _set_temp_dir(args.temp)
 
     # Серверный режим: stdin не tty (subprocess) или флаг --server
     server_mode = getattr(args, "server", False) or not sys.stdin.isatty()

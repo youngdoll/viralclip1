@@ -165,6 +165,18 @@ input[type=number]:focus{border-color:var(--pr)}
 .bar-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--pr),#a855f7);
   transition:width .5s ease;width:0%}
 
+/* ─── LOG CONSOLE ─── */
+.log-toggle{margin-top:20px;font-size:11px;color:var(--mu);cursor:pointer;user-select:none}
+.log-toggle:hover{color:var(--tx)}
+.log-console{
+  display:none;margin-top:10px;padding:12px;
+  background:#05050a;border:1px solid var(--border);border-radius:8px;
+  font-family: 'Courier New', monospace;font-size:11px;color:#8b949e;
+  text-align:left;max-height:200px;overflow-y:auto;white-space:pre-wrap;
+  scrollbar-width: thin;
+}
+.log-console.show{display:block}
+
 /* ─── ERROR ─── */
 #view-err{display:none;margin-bottom:16px}
 .err-box{padding:20px 22px;border-radius:14px;
@@ -203,7 +215,7 @@ input[type=number]:focus{border-color:var(--pr)}
 .btn-dl.on:hover{opacity:.85}
 
 /* ─── GRID ─── */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:12px;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:16px}
 
 .cc{
   border-radius:12px;border:2px solid var(--border);
@@ -241,8 +253,9 @@ input[type=number]:focus{border-color:var(--pr)}
 
 .cc-info{padding:10px 12px}
 .cc-name{
-  font-size:11px;font-weight:600;line-height:1.4;margin-bottom:8px;
+  font-size:12px;font-weight:600;line-height:1.4;margin-bottom:10px;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  height:2.8em;
 }
 .cc-btns{display:flex;gap:6px}
 .cc-btn{
@@ -261,10 +274,10 @@ input[type=number]:focus{border-color:var(--pr)}
   background:rgba(245,158,11,.05);border:1px solid rgba(245,158,11,.15);color:#92400e;
 }
 .btn-new{
-  display:block;width:calc(100% - 28px);margin:0 14px 14px;
-  padding:12px;border-radius:10px;
+  display:block;width:calc(100% - 32px);margin:0 16px 16px;
+  padding:14px;border-radius:12px;
   border:1px dashed var(--border2);background:transparent;
-  color:var(--mu);font-size:13px;font-weight:500;
+  color:var(--mu);font-size:14px;font-weight:600;
   font-family:var(--font);cursor:pointer;transition:all .15s;
 }
 .btn-new:hover{border-color:var(--pr);color:var(--prh)}
@@ -362,6 +375,10 @@ footer{border-top:1px solid var(--border);text-align:center;
           <span id="bar-pct">0%</span>
         </div>
         <div class="bar-track"><div class="bar-fill" id="bar-fill"></div></div>
+
+        <!-- LOG CONSOLE -->
+        <div class="log-toggle" id="log-toggle">Показать технический лог ↓</div>
+        <div class="log-console" id="log-console"></div>
       </div>
     </div>
   </div>
@@ -486,6 +503,9 @@ function setFile(f) {
 document.getElementById('btn-url').addEventListener('click', async () => {
   const url = document.getElementById('inp-url').value.trim();
   if (!url) { toast('Введи YouTube URL'); return; }
+  if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
+    toast('Похоже, это не ссылка на YouTube');
+  }
 
   const fd = new FormData();
   fd.append('url',         url);
@@ -538,8 +558,8 @@ document.getElementById('btn-file').addEventListener('click', () => {
     const pct = e.loaded / e.total;
     const mb  = (e.loaded/1048576).toFixed(1);
     const tot = (e.total /1048576).toFixed(1);
-    // Загрузка — первые 25% прогресс-бара
-    setBar(Math.round(pct * 25), 'Загрузка ' + mb + ' / ' + tot + ' МБ');
+    // Загрузка — первые 20% прогресс-бара
+    setBar(Math.round(pct * 20), 'Загрузка ' + mb + ' / ' + tot + ' МБ');
   });
 
   _xhr.addEventListener('load', () => {
@@ -584,9 +604,21 @@ function trackSSE(isNew) {
     let evt;
     try { evt = JSON.parse(e.data); } catch { return; }
     if (evt.type === 'ping')     return;
-    if (evt.type === 'progress') onProgress(evt);
-    if (evt.type === 'done')     { sse.close(); sse = null; onDone(evt.clips || []); }
-    if (evt.type === 'error')    { sse.close(); sse = null; showErr(evt.msg || 'Ошибка обработки'); }
+    if (evt.type === 'progress') {
+        onProgress(evt);
+        if (evt.line) appendLog(evt.line);
+    }
+    if (evt.type === 'log') {
+        if (evt.line) appendLog(evt.line);
+    }
+    if (evt.type === 'done')     {
+        if (evt.log) setFullLog(evt.log);
+        sse.close(); sse = null; onDone(evt.clips || []);
+    }
+    if (evt.type === 'error')    {
+        if (evt.log) setFullLog(evt.log);
+        sse.close(); sse = null; showErr(evt.msg || 'Ошибка обработки');
+    }
   };
 
   // SSE сам переподключается — логируем только для отладки
@@ -606,6 +638,10 @@ const STEP_CFG = {
 };
 
 function onProgress(evt) {
+  if (evt.step === 'download' && evt.pct) {
+      // Подгоняем прогресс загрузки в общий масштаб (0-25%)
+      evt.pct = Math.round(evt.pct * 0.25);
+  }
   const cfg = STEP_CFG[evt.step];
   if (!cfg) return;
 
@@ -805,6 +841,24 @@ function resetBar() {
   for (let i=0;i<4;i++) { markStep(i,''); if(i<3) markConn(i,false); }
   setBar(0,'Запуск...');
   document.getElementById('prog-sub').textContent = 'Пожалуйста, подождите';
+  const logConsole = document.getElementById('log-console');
+  if (logConsole) logConsole.textContent = '';
+}
+
+function appendLog(line) {
+    const logConsole = document.getElementById('log-console');
+    if (!logConsole) return;
+    const p = document.createElement('div');
+    p.textContent = line;
+    logConsole.appendChild(p);
+    logConsole.scrollTop = logConsole.scrollHeight;
+}
+
+function setFullLog(text) {
+    const logConsole = document.getElementById('log-console');
+    if (!logConsole) return;
+    logConsole.textContent = text;
+    logConsole.scrollTop = logConsole.scrollHeight;
 }
 
 function markStep(i, state) {
@@ -845,6 +899,13 @@ function startTTL(sec) {
 }
 function stopTTL(){ if(ttlTmr){clearInterval(ttlTmr);ttlTmr=null;} }
 function z(n){ return String(n).padStart(2,'0'); }
+
+document.getElementById('log-toggle').addEventListener('click', () => {
+    const logConsole = document.getElementById('log-console');
+    const logToggle = document.getElementById('log-toggle');
+    const isShow = logConsole.classList.toggle('show');
+    logToggle.textContent = isShow ? 'Скрыть технический лог ↑' : 'Показать технический лог ↓';
+});
 
 /* ══════════════════════════════════════════════
    UTILS
